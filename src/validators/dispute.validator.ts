@@ -1,5 +1,6 @@
-import type { NextFunction, Request, Response } from "express";
+import { NextFunction, Request, Response } from "express";
 import {
+  addDisputeEvidenceSchema,
   assignDisputeSchema,
   createDisputeNoteSchema,
   resolveDisputeSchema,
@@ -23,3 +24,4 @@ export const updateDisputeStatusValidator = parseBody(
 );
 export const createDisputeNoteValidator = parseBody(createDisputeNoteSchema);
 export const resolveDisputeValidator = parseBody(resolveDisputeSchema);
+export const addDisputeEvidenceValidator = parseBody(addDisputeEvidenceSchema);

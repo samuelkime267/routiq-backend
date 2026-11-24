@@ -97,6 +97,15 @@ export type DisputeType = (typeof DISPUTE_TYPES)[number];
 export const DISPUTE_PRIORITIES = ["low", "medium", "high"] as const;
 export type DisputePriority = (typeof DISPUTE_PRIORITIES)[number];
 
+/**
+ * Money outcomes an administrator can choose when resolving a dispute. A
+ * dispute can only end with the vendor keeping the money (released escrow) or
+ * the customer getting a full refund; partial settlements are not supported.
+ */
+export const DISPUTE_RESOLUTION_OUTCOMES = ["release", "refund"] as const;
+export type DisputeResolutionOutcome =
+  (typeof DISPUTE_RESOLUTION_OUTCOMES)[number];
+
 const LEGACY_TYPE_CATEGORY: Record<string, DisputeCategory> = {
   payment: "payment",
   refund: "payment",
@@ -241,6 +250,15 @@ const disputeSchema = new mongoose.Schema(
     subject: { type: String, required: true, trim: true, maxlength: 160 },
     description: { type: String, default: null, maxlength: 2000 },
     resolution: { type: String, default: null, maxlength: 2000 },
+    resolutionOutcome: {
+      type: String,
+      enum: [...DISPUTE_RESOLUTION_OUTCOMES],
+      default: null,
+      index: true,
+    },
+    /** Escrow id for a release, or the provider refund state for a refund. */
+    outcomeReference: { type: String, default: null, trim: true },
+    outcomeError: { type: String, default: null, maxlength: 500 },
     resolvedAt: { type: Date, default: null },
     closedAt: { type: Date, default: null },
     assignedTo: {

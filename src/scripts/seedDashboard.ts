@@ -591,9 +591,17 @@ async function seed() {
       const expectedDeliveryAt = new Date(
         createdAt.getTime() + randInt(3, 9) * DAY_MS,
       );
+      // A seeded delivery can never be in the future: recent orders would
+      // otherwise produce `delivered` rows whose delivery timestamp is ahead of
+      // the seed run, which breaks the escrow inspection timeline.
       const deliveredAt =
         status === "delivered"
-          ? new Date(createdAt.getTime() + randInt(2, 8) * DAY_MS)
+          ? new Date(
+              Math.min(
+                createdAt.getTime() + randInt(2, 8) * DAY_MS,
+                Date.now() - 60 * 60 * 1000,
+              ),
+            )
           : null;
 
       let paymentStatus: "pending" | "paid" | "failed" | "refunded";
@@ -735,9 +743,19 @@ async function seed() {
     );
     if (!order) continue;
 
-    const released = order.status === "delivered" && chance(0.8);
+    const deliveredAt = order.deliveredAt as Date | null;
+    // Mirror the runtime rule: escrow becomes releasable two days after
+    // delivery, not seven days after payment. A released row can never carry a
+    // timestamp beyond the seed run.
+    const releaseDueAt = deliveredAt
+      ? new Date(deliveredAt.getTime() + 2 * DAY_MS)
+      : null;
+    const released =
+      order.status === "delivered" &&
+      releaseDueAt !== null &&
+      releaseDueAt.getTime() <= Date.now() &&
+      chance(0.8);
     const heldAt = payment.paidAt ?? new Date();
-    const releaseDueAt = new Date(heldAt.getTime() + 7 * DAY_MS);
 
     escrowDocs.push({
       order: order._id,

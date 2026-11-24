@@ -5,3 +5,7 @@ export * from "./listOrderSubOrders";
 export * from "./listOrderShipments";
 export * from "./listCustomerOrders";
 export * from "./getCustomerOrder";
+export * from "./confirmReceipt";
+export * from "./cancelCustomerOrder";
+export * from "./refundOrder";
+export * from "./syncOrderRefundStatus";

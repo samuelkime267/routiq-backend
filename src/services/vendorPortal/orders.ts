@@ -1,4 +1,8 @@
 import crypto from "node:crypto";
+import Dispute, {
+  disputeCategoryFor,
+  normalizeDisputeStatus,
+} from "@/models/dispute.model";
 import Escrow from "@/models/escrow.model";
 import Order, {
   type OrderDocument,
@@ -11,6 +15,8 @@ import type { StoreDocument } from "@/models/store.model";
 import type { UserDocument } from "@/models/user.model";
 import { actorFromUser, recordActivity } from "@/lib/activity";
 import { createError } from "@/utils";
+import { scheduleEscrowRelease } from "@/services/escrow/release";
+import { initiateOrderRefund } from "@/services/payments/refunds";
 import { queryOrders } from "@/services/orders/query";
 import { deriveFulfillmentStatus } from "@/services/orders/status";
 import { buildOrderTimeline } from "@/services/orders/timeline";
@@ -87,10 +93,11 @@ export async function getVendorOrderDetail(
 
   await order.populate([...ORDER_POPULATE]);
 
-  const [shipment, payment, escrow] = await Promise.all([
+  const [shipment, payment, escrow, dispute] = await Promise.all([
     Shipment.findOne({ order: order._id }).lean(),
     Payment.findOne({ order: order._id }).sort({ createdAt: -1 }).lean(),
     Escrow.findOne({ order: order._id }).lean(),
+    Dispute.findOne({ order: order._id }).sort({ createdAt: -1 }).lean(),
   ]);
 
   const plainShipment = shipment
@@ -133,6 +140,39 @@ export async function getVendorOrderDetail(
     shipment: shipment ?? null,
     payment: payment ?? null,
     escrow: escrow ?? null,
+    /**
+     * The vendor needs the case status and any evidence already on file to
+     * decide whether a waybill is still missing.
+     */
+    dispute: dispute
+      ? {
+          _id: String(dispute._id),
+          reference: dispute.reference,
+          status: normalizeDisputeStatus(String(dispute.status)),
+          type: dispute.type,
+          category: disputeCategoryFor(
+            dispute.type as string | null,
+            (dispute.category as string | null) ?? null,
+          ),
+          priority: dispute.priority,
+          subject: dispute.subject,
+          description: dispute.description ?? null,
+          createdAt: dispute.createdAt ?? null,
+          resolvedAt: dispute.resolvedAt ?? null,
+          isOpen: !["RESOLVED", "CLOSED"].includes(
+            normalizeDisputeStatus(String(dispute.status)) ?? "",
+          ),
+          evidence: ((dispute.evidence ?? []) as unknown as Array<
+            Record<string, unknown>
+          >).map((item) => ({
+            _id: String(item._id),
+            label: item.label,
+            url: item.url ?? null,
+            note: item.note ?? null,
+            createdAt: item.createdAt ?? null,
+          })),
+        }
+      : null,
     timeline,
     fulfillmentStatus: deriveFulfillmentStatus(
       order.status,
@@ -210,7 +250,7 @@ export async function transitionVendorOrder(
       );
     }
     order.status = "confirmed";
-    pushTimeline(order, "processing", "Order confirmed by the vendor.");
+    pushTimeline(order, "confirmed", "Order accepted by the vendor.");
   }
 
   if (target === "processing") {
@@ -251,24 +291,19 @@ export async function transitionVendorOrder(
       });
       await shipment.save();
     }
+
+    // Start the customer inspection window. The lazy sweep and the scheduled
+    // job both release the escrow once it closes without a dispute.
+    await scheduleEscrowRelease(order._id, now);
   }
 
   if (target === "cancelled") {
-    if (!["pending", "confirmed", "processing"].includes(from)) {
+    // The buyer owns the cancellation right until the vendor accepts. After
+    // that, money and goods are in motion and only the dispute path can unwind
+    // the order, so a vendor can only reject an order that is still pending.
+    if (from !== "pending") {
       throw createError(
-        `A ${from} order cannot be cancelled by the vendor. Contact support for refunds or disputes.`,
-        400,
-      );
-    }
-    if (order.paymentStatus === "paid") {
-      throw createError(
-        "Paid orders cannot be cancelled by the vendor. Open a support request so the payment can be refunded safely.",
-        400,
-      );
-    }
-    if (order.status === "processing") {
-      throw createError(
-        "An order in processing can no longer be cancelled by the vendor.",
+        `A ${from} order can no longer be rejected. Once an order is accepted, the customer must open a dispute to unwind it.`,
         400,
       );
     }
@@ -279,8 +314,8 @@ export async function transitionVendorOrder(
       order,
       "cancelled",
       reason
-        ? `Order cancelled by the vendor: ${reason}`
-        : "Order cancelled by the vendor.",
+        ? `Order rejected by the vendor: ${reason}`
+        : "Order rejected by the vendor.",
       now,
     );
 
@@ -313,6 +348,41 @@ export async function transitionVendorOrder(
     href: `/orders/${order._id}`,
     metadata: { from, to: order.status, reason: reason ?? null },
   });
+
+  // A paid rejection must return the customer's money. The cancellation itself
+  // has already been saved, so a provider outage leaves the order cancelled and
+  // the refund retryable by an administrator instead of blocking the vendor.
+  if (target === "cancelled" && order.paymentStatus === "paid") {
+    try {
+      await initiateOrderRefund({
+        orderId: String(order._id),
+        reason: reason
+          ? `Vendor rejected the order: ${reason}`
+          : "Vendor rejected the order.",
+        actor: {
+          id: vendor._id,
+          name: vendor.name,
+          role: vendor.role,
+        },
+      });
+    } catch (error) {
+      console.error("[vendor] automatic refund after rejection failed", error);
+
+      await recordActivity({
+        type: "order_updated",
+        channel: "administration",
+        title: "Refund needs attention",
+        description: `Order ${order.orderNumber} was rejected but the automatic refund could not be started.`,
+        actor: orderActor(vendor),
+        subject: { type: "order", id: order._id, label: order.orderNumber },
+        href: `/orders/${order._id}`,
+        metadata: {
+          reason: reason ?? null,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      });
+    }
+  }
 
   return order;
 }

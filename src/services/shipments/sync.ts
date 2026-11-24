@@ -16,6 +16,7 @@ import {
   mapShipbubbleStatus,
 } from "./status";
 import { nextOrderStatusFromShipment } from "@/services/orders/status";
+import { scheduleEscrowRelease } from "@/services/escrow/release";
 
 export interface ShipmentEventLike {
   key: string;
@@ -315,6 +316,11 @@ async function syncOrderStatus(shipment: ShipmentDocument) {
   }
 
   await order.save();
+
+  if (nextStatus === "delivered") {
+    // A provider delivery starts the same inspection window as a vendor one.
+    await scheduleEscrowRelease(order._id, order.deliveredAt);
+  }
 
   return order;
 }

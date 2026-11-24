@@ -124,12 +124,14 @@ describe("applyPaymentSuccess", () => {
     expect(payment.save).toHaveBeenCalled();
 
     expect(order.paymentStatus).toBe("paid");
-    expect(order.status).toBe("confirmed");
+    // Payment no longer accepts the order on the vendor's behalf.
+    expect(order.status).toBe("pending");
     expect(order.timeline).toEqual([
       expect.objectContaining({
         type: "payment_confirmed",
         occurredAt: new Date("2026-11-14T10:00:00.000Z"),
       }),
+      expect.objectContaining({ type: "vendor_notified" }),
     ]);
     expect(order.save).toHaveBeenCalled();
 

@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import type { CreateWithdrawalInput } from "@/schemas/vendorPortal";
+import { maybeSweepEscrowReleases } from "@/services/escrow/release";
 import {
   createWithdrawal,
   getVendorWithdrawal,
@@ -13,6 +14,7 @@ export const createWithdrawalController = async (
 ) => {
   try {
     const { vendor, store } = await vendorContext(req);
+    await maybeSweepEscrowReleases();
     const input = req.body as CreateWithdrawalInput;
     const result = await createWithdrawal(vendor, store, input);
 

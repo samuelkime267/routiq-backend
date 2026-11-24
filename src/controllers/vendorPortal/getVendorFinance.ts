@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { vendorFinanceQuerySchema } from "@/schemas/vendorPortal";
+import { maybeSweepEscrowReleases } from "@/services/escrow/release";
 import {
   getVendorFinanceAnalytics,
   getVendorFinanceSummary,
@@ -13,6 +14,7 @@ export const getVendorFinanceController = async (
 ) => {
   try {
     const { vendor } = await vendorContext(req);
+    await maybeSweepEscrowReleases();
     const query = vendorFinanceQuerySchema.parse(req.query);
     const [summary, analytics] = await Promise.all([
       getVendorFinanceSummary(String(vendor._id)),

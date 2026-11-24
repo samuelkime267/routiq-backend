@@ -97,3 +97,9 @@ export const MARKETPLACE_URL =
  */
 export const DELIVERY_PLATFORM_FALLBACK =
   (process.env.DELIVERY_PLATFORM_FALLBACK || "false").toLowerCase() === "true";
+
+/**
+ * Shared secret for internal job endpoints (QStash schedules). When unset the
+ * endpoints answer 503 rather than running unauthenticated.
+ */
+export const INTERNAL_JOB_SECRET = process.env.INTERNAL_JOB_SECRET || "";

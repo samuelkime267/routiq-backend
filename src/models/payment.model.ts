@@ -8,6 +8,14 @@ export const PAYMENT_STATUSES = [
 ] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
+export const PAYMENT_REFUND_STATUSES = [
+  "none",
+  "pending",
+  "processed",
+  "failed",
+] as const;
+export type PaymentRefundStatus = (typeof PAYMENT_REFUND_STATUSES)[number];
+
 export const PAYMENT_CHANNELS = [
   "card",
   "bank_transfer",
@@ -84,6 +92,26 @@ const paymentSchema = new mongoose.Schema(
     authorizationUrl: { type: String, default: null, trim: true },
     accessCode: { type: String, default: null, trim: true },
     providerMetadata: { type: mongoose.Schema.Types.Mixed, default: null },
+    /**
+     * Refund lifecycle. A refund is requested through the provider, then
+     * confirmed either by the `refund.processed` webhook or by an explicit
+     * status sync, so a provider that swallows the event cannot leave an order
+     * looking paid forever.
+     */
+    refundStatus: {
+      type: String,
+      enum: [...PAYMENT_REFUND_STATUSES],
+      default: "none",
+      index: true,
+    },
+    /** Whole Naira. */
+    refundAmount: { type: Number, default: 0, min: 0 },
+    refundReason: { type: String, default: null, trim: true },
+    /** Provider refund id (Paystack refund `id`). */
+    refundReference: { type: String, default: null, trim: true, index: true },
+    refundRequestedAt: { type: Date, default: null },
+    refundedAt: { type: Date, default: null, index: true },
+    refundFailureReason: { type: String, default: null },
   },
   { timestamps: true },
 );
@@ -91,6 +119,7 @@ const paymentSchema = new mongoose.Schema(
 paymentSchema.index({ status: 1, paidAt: -1 });
 paymentSchema.index({ status: 1, createdAt: -1 });
 paymentSchema.index({ providerReference: 1, status: 1 });
+paymentSchema.index({ refundStatus: 1, refundRequestedAt: -1 });
 
 export type PaymentType = InferSchemaType<typeof paymentSchema>;
 

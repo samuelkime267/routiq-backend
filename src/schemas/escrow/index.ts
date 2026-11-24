@@ -37,3 +37,25 @@ export const listEscrowsQuerySchema = z.object({
 });
 
 export type ListEscrowsQuery = z.infer<typeof listEscrowsQuerySchema>;
+
+export const escrowIdParamSchema = z.object({
+  escrowId: z
+    .string()
+    .trim()
+    .regex(/^[a-f\d]{24}$/i, "Enter a valid escrow id"),
+});
+
+export const releaseEscrowSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(5, "Explain why this escrow is being released")
+    .max(500),
+  /**
+   * Allows releasing before the inspection window closes. An unresolved
+   * dispute always blocks release, regardless of this flag.
+   */
+  force: z.boolean().optional().default(false),
+});
+
+export type ReleaseEscrowInput = z.infer<typeof releaseEscrowSchema>;

@@ -58,8 +58,10 @@ async function markOrderPaid(
   if (order.paymentStatus === "paid") return order;
 
   order.paymentStatus = "paid";
-  if (order.status === "pending") order.status = "confirmed";
 
+  // Payment no longer accepts the order on the vendor's behalf. The order stays
+  // pending until the vendor confirms it, which is what gives the customer a
+  // cancellation window (see the order acceptance rule).
   order.timeline = order.timeline ?? [];
   const alreadyRecorded = order.timeline.some(
     (event) => event.type === "payment_confirmed",
@@ -70,6 +72,18 @@ async function markOrderPaid(
       type: "payment_confirmed",
       occurredAt: paidAt,
       description: `Payment ${payment.reference} confirmed.`,
+      source: "system",
+    });
+  }
+
+  if (
+    order.status === "pending" &&
+    !order.timeline.some((event) => event.type === "vendor_notified")
+  ) {
+    order.timeline.push({
+      type: "vendor_notified",
+      occurredAt: paidAt,
+      description: "Payment received. Waiting for the vendor to accept the order.",
       source: "system",
     });
   }

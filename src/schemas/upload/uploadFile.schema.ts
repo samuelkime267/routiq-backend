@@ -7,6 +7,7 @@ export const UPLOAD_PURPOSES = [
   "store_cover",
   "profile_picture",
   "product_image",
+  "dispute_evidence",
 ] as const;
 export type UploadPurpose = (typeof UPLOAD_PURPOSES)[number];
 

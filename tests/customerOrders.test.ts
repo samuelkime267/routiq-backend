@@ -37,6 +37,7 @@ import Order from "@/models/order.model";
 import Payment from "@/models/payment.model";
 import Shipment from "@/models/shipment.model";
 import Store from "@/models/store.model";
+import Dispute from "@/models/dispute.model";
 import {
   getCustomerOrderGroup,
   queryCustomerOrders,
@@ -270,6 +271,9 @@ describe("getCustomerOrderGroup", () => {
     vi.mocked(Store.find).mockReturnValue({
       select: () => ({ lean: async () => [storeDoc] }),
     } as never);
+    vi.spyOn(Dispute, "find").mockReturnValue({
+      sort: () => ({ lean: async () => [] }),
+    } as never);
   });
 
   it("returns the master group with stores, payments and shipments", async () => {
@@ -301,6 +305,9 @@ describe("getCustomerOrderGroup", () => {
         provider: "paystack",
         paidAt: new Date("2026-11-14T10:00:00.000Z"),
         failureReason: null,
+        refundStatus: "none",
+        refundAmount: 0,
+        refundedAt: null,
         createdAt: new Date("2026-11-14T09:00:00.000Z"),
       },
     ]);

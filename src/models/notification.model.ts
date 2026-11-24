@@ -15,10 +15,13 @@ export const NOTIFICATION_TYPES = [
   "product_restored",
   "order_created",
   "order_status_updated",
+  "order_refunded",
+  "dispute_created",
   "withdrawal_submitted",
   "withdrawal_approved",
   "withdrawal_rejected",
   "withdrawal_paid",
+  "escrow_released",
   "bank_account_verified",
   "bank_account_rejected",
 ] as const;

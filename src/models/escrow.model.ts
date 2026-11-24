@@ -51,6 +51,7 @@ const escrowSchema = new mongoose.Schema(
     heldAt: { type: Date, default: Date.now, index: true },
     releaseDueAt: { type: Date, default: null },
     releasedAt: { type: Date, default: null },
+    refundedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

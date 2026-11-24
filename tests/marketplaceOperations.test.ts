@@ -277,7 +277,7 @@ describe("dispute lifecycle", () => {
     ).toBe(true);
   });
 
-  it("requires a resolution when resolving", () => {
+  it("requires a resolution and outcome when resolving", () => {
     expect(
       updateDisputeStatusSchema.safeParse({ status: "RESOLVED" }).success,
     ).toBe(false);
@@ -286,6 +286,13 @@ describe("dispute lifecycle", () => {
     ).toBe(false);
     expect(
       resolveDisputeSchema.safeParse({
+        outcome: "refund",
+        resolution: "Refund",
+      }).success,
+    ).toBe(false);
+    expect(
+      resolveDisputeSchema.safeParse({
+        outcome: "refund",
         resolution: "Refund issued after vendor review.",
       }).success,
     ).toBe(true);

@@ -60,6 +60,11 @@ export const AUDIT_ACTIONS = [
   "dispute.status_changed",
   "dispute.note_added",
   "dispute.resolved",
+  "escrow.released",
+  "escrow.refunded",
+  "payment.refund_requested",
+  "payment.refunded",
+  "payment.refund_failed",
   "settings.updated",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number] | string;

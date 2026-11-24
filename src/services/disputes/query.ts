@@ -11,6 +11,7 @@ import Dispute, {
   type DisputeStatus,
 } from "@/models/dispute.model";
 import Order from "@/models/order.model";
+import Escrow from "@/models/escrow.model";
 import Store from "@/models/store.model";
 import User from "@/models/user.model";
 import type {
@@ -24,6 +25,11 @@ import { createError } from "@/utils";
 import type { AdminSubject } from "@/utils/adminAccess";
 import { actorFromUser, recordActivity } from "@/lib/activity";
 import { auditActorFromUser, recordAudit } from "@/lib/audit";
+import {
+  checkEscrowRelease,
+  releaseEscrowForOrder,
+} from "@/services/escrow/release";
+import { initiateOrderRefund } from "@/services/payments/refunds";
 
 const isObjectId = (value?: string | null) =>
   Boolean(value && /^[a-f\d]{24}$/i.test(value));
@@ -303,15 +309,19 @@ export async function loadDisputeDetail(dispute: DisputeDocument) {
     notes: (plain.notes as Array<Record<string, unknown>>) ?? [],
     evidence: (plain.evidence as Array<Record<string, unknown>>) ?? [],
     /**
-     * Resolving a dispute only changes the support record. Any refund or escrow
-     * release has to be performed through the existing payment/escrow rules, so
-     * the detail states that no financial mutation happened here.
+     * Resolving a dispute applies the recorded money outcome (release or full
+     * refund). Every other dispute action only changes the support record, so
+     * the detail makes clear which mode it is in.
      */
     financials: {
       orderTotal: (plain.order as { total?: number } | null)?.total ?? null,
-      escrowModified: false,
-      note:
-        "Dispute actions never modify payment or escrow records. Refunds and releases remain separate, audited operations.",
+      outcome: plain.resolutionOutcome ?? null,
+      escrowModified: plain.resolutionOutcome === "release",
+      refundIssued: plain.resolutionOutcome === "refund",
+      outcomeError: plain.outcomeError ?? null,
+      note: plain.resolutionOutcome
+        ? "The recorded resolution moved money: an escrow release or a full refund."
+        : "Assigning, commenting and status changes do not move money. Resolving applies either an escrow release or a full refund.",
     },
   };
 }
@@ -477,8 +487,13 @@ export async function updateDisputeStatus(
     );
   }
 
-  if (to === "RESOLVED" && !input.resolution) {
-    throw createError("A resolution is required", 422);
+  // Resolving always has a money consequence, so it must go through the
+  // dedicated action that records whether the vendor is paid or refunded.
+  if (to === "RESOLVED") {
+    throw createError(
+      "Resolve the dispute with the resolve action so the payout or refund is recorded",
+      400,
+    );
   }
 
   if (to === "AWAITING_INFORMATION" && !input.message) {
@@ -492,11 +507,6 @@ export async function updateDisputeStatus(
     dispute.informationRequest = input.message ?? null;
   }
 
-  if (to === "RESOLVED") {
-    dispute.resolution = input.resolution ?? null;
-    dispute.resolvedAt = new Date();
-  }
-
   if (to === "CLOSED") {
     dispute.closedAt = new Date();
   }
@@ -505,19 +515,12 @@ export async function updateDisputeStatus(
     action:
       to === "AWAITING_INFORMATION"
         ? "information_requested"
-        : to === "RESOLVED"
-          ? "resolved"
-          : to === "CLOSED"
-            ? "closed"
-            : "status_changed",
+        : to === "CLOSED"
+          ? "closed"
+          : "status_changed",
     fromStatus: from,
     toStatus: to,
-    note:
-      to === "AWAITING_INFORMATION"
-        ? input.message
-        : to === "RESOLVED"
-          ? (input.resolution ?? input.note ?? null)
-          : (input.note ?? null),
+    note: to === "AWAITING_INFORMATION" ? input.message : (input.note ?? null),
   });
 
   await dispute.save();
@@ -528,14 +531,11 @@ export async function updateDisputeStatus(
     `Dispute moved to ${to.replace(/_/g, " ").toLowerCase()}`,
     to === "AWAITING_INFORMATION"
       ? `${dispute.reference} is waiting for more information.`
-      : to === "RESOLVED"
-        ? `${dispute.reference} was resolved.`
-        : `${dispute.reference} changed from ${from} to ${to}.`,
+      : `${dispute.reference} changed from ${from} to ${to}.`,
     {
       fromStatus: from,
       toStatus: to,
       message: input.message ?? null,
-      resolution: input.resolution ?? null,
       note: input.note ?? null,
       escrowModified: false,
     },
@@ -544,12 +544,11 @@ export async function updateDisputeStatus(
   await auditFor(
     dispute,
     admin,
-    to === "RESOLVED" ? "dispute.resolved" : "dispute.status_changed",
+    "dispute.status_changed",
     { status: from },
     {
       status: to,
       message: input.message ?? null,
-      resolution: input.resolution ?? null,
       note: input.note ?? null,
       escrowModified: false,
     },
@@ -619,31 +618,147 @@ export async function resolveDispute(
     throw createError("This dispute is already resolved", 400);
   }
 
+  const order = await Order.findById(dispute.order);
+  if (!order) {
+    throw createError("The order linked to this dispute no longer exists", 404);
+  }
+
+  const escrow =
+    input.outcome === "release"
+      ? await Escrow.findOne({ order: order._id })
+      : null;
+
+  if (input.outcome === "release") {
+    if (!escrow) {
+      throw createError(
+        "No escrow record exists for this order, so there is nothing to release.",
+        404,
+      );
+    }
+
+    if (!["held", "released"].includes(String(escrow.status))) {
+      throw createError(
+        "This escrow has already been refunded and cannot be released to the vendor.",
+        409,
+      );
+    }
+
+    // Validate before anything is written. The dispute itself is ignored here
+    // because resolving it is exactly what clears the block; force skips the
+    // inspection timer, which is the administrator's decision to make.
+    const check = checkEscrowRelease({
+      escrow,
+      order: { status: order.status, deliveredAt: order.deliveredAt },
+      hasOpenDispute: false,
+      force: true,
+    });
+
+    if (!check.releasable) {
+      throw createError(
+        check.blockedBy === "not_held"
+          ? "This escrow is no longer held and cannot be released."
+          : "This escrow cannot be released.",
+        409,
+      );
+    }
+  }
+
+  const alreadyRefunded = order.paymentStatus === "refunded";
+  let refundState: string | null = null;
+
+  if (input.outcome === "refund" && !alreadyRefunded) {
+    if (order.paymentStatus !== "paid") {
+      throw createError(
+        "Only a paid order can be refunded. This order has no captured payment.",
+        409,
+      );
+    }
+
+    // A provider failure throws before the dispute is marked resolved, so the
+    // case stays open and the operator can retry the refund.
+    const refund = await initiateOrderRefund({
+      orderId: String(order._id),
+      reason: input.resolution,
+      actor: auditActorFromUser(admin),
+    });
+
+    refundState = refund.state;
+  }
+
+  let outcomeReference: string | null = alreadyRefunded
+    ? "already_refunded"
+    : refundState;
+
+  if (input.outcome === "release" && escrow) {
+    outcomeReference = String(escrow._id);
+  }
+
+  // Mark the dispute resolved before releasing: the open-dispute guard would
+  // otherwise block the very release the administrator just approved. A refund
+  // has already been requested by this point, so a provider failure could not
+  // reach this code.
   dispute.status = "RESOLVED";
   dispute.resolution = input.resolution;
+  dispute.resolutionOutcome = input.outcome;
+  dispute.outcomeReference = outcomeReference;
+  dispute.outcomeError = null;
   dispute.resolvedAt = new Date();
   dispute.updatedAt = new Date();
+
+  const outcomeNote =
+    input.outcome === "release"
+      ? "vendor paid"
+      : alreadyRefunded
+        ? "already refunded"
+        : "customer refunded";
 
   pushHistory(dispute, String(admin._id), {
     action: "resolved",
     fromStatus: from,
     toStatus: "RESOLVED",
-    note: input.note ? `${input.resolution} — ${input.note}` : input.resolution,
+    note: input.note
+      ? `${input.resolution} — ${outcomeNote}. ${input.note}`
+      : `${input.resolution} — ${outcomeNote}.`,
   });
 
   await dispute.save();
 
+  if (input.outcome === "release" && escrow && escrow.status === "held") {
+    const release = await releaseEscrowForOrder(order._id, {
+      reason: input.resolution,
+      actor: auditActorFromUser(admin),
+      force: true,
+    });
+
+    if (release.released) {
+      if (release.escrow) outcomeReference = String(release.escrow._id);
+      dispute.outcomeReference = outcomeReference;
+      await dispute.save();
+    } else {
+      // Only reachable through a concurrent change; the dispute stays resolved
+      // and the failure is visible on the record instead of silently pretending
+      // the vendor was paid.
+      dispute.outcomeError = `Escrow release was blocked: ${release.reason}.`;
+      await dispute.save();
+    }
+  }
+
   await activityFor(
     dispute,
     actorFromUser(admin),
-    "Dispute resolved",
-    `${dispute.reference} was resolved.`,
+    input.outcome === "release"
+      ? "Dispute resolved — vendor paid"
+      : "Dispute resolved — customer refunded",
+    `${dispute.reference} was resolved with the ${input.outcome} outcome.`,
     {
       fromStatus: from,
       toStatus: "RESOLVED",
       resolution: input.resolution,
       note: input.note ?? null,
-      escrowModified: false,
+      outcome: input.outcome,
+      outcomeReference,
+      escrowModified: input.outcome === "release",
+      refundModified: input.outcome === "refund",
     },
   );
 
@@ -656,7 +771,8 @@ export async function resolveDispute(
       status: "RESOLVED",
       resolution: input.resolution,
       note: input.note ?? null,
-      escrowModified: false,
+      outcome: input.outcome,
+      outcomeReference,
     },
     input.resolution,
   );

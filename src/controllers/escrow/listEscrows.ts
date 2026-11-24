@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { listEscrowsQuerySchema } from "@/schemas/escrow";
 import { queryEscrows } from "@/services/escrow/query";
+import { maybeSweepEscrowReleases } from "@/services/escrow/release";
 
 export const listEscrows = async (
   req: Request,
@@ -8,6 +9,7 @@ export const listEscrows = async (
   next: NextFunction,
 ) => {
   try {
+    await maybeSweepEscrowReleases();
     const query = listEscrowsQuerySchema.parse(req.query);
     const result = await queryEscrows(query);
 

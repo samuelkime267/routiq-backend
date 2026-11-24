@@ -1,8 +1,15 @@
 import mongoose from "mongoose";
+import Dispute, {
+  disputeCategoryFor,
+  normalizeDisputeStatus,
+} from "@/models/dispute.model";
 import Order, { type OrderDocument } from "@/models/order.model";
 import Payment from "@/models/payment.model";
 import Shipment from "@/models/shipment.model";
 import Store from "@/models/store.model";
+import { releaseEscrowForOrder } from "@/services/escrow/release";
+import { initiateOrderRefund } from "@/services/payments/refunds";
+import { disputeEligibility } from "@/services/disputes/create";
 import { createError } from "@/utils";
 import {
   deriveMasterOrderStatus,
@@ -191,6 +198,9 @@ function safePayment(row: Record<string, any>) {
     provider: row.provider ?? null,
     paidAt: row.paidAt ?? null,
     failureReason: row.failureReason ?? null,
+    refundStatus: row.refundStatus ?? "none",
+    refundAmount: row.refundAmount ?? 0,
+    refundedAt: row.refundedAt ?? null,
     createdAt: row.createdAt ?? null,
   };
 }
@@ -247,7 +257,7 @@ export async function getCustomerOrderGroup(
   const orderIds = orders.map((order) => order._id);
   const storeIds = [...new Set(orders.map((order) => String(order.store)))];
 
-  const [payments, shipments, stores] = await Promise.all([
+  const [payments, shipments, stores, disputes] = await Promise.all([
     Payment.find({ order: { $in: orderIds } })
       .sort({ createdAt: 1 })
       .lean(),
@@ -257,11 +267,20 @@ export async function getCustomerOrderGroup(
     Store.find({ _id: { $in: storeIds } })
       .select("name slug logo category")
       .lean(),
+    Dispute.find({ order: { $in: orderIds } })
+      .sort({ createdAt: -1 })
+      .lean(),
   ]);
 
   const storeMap = new Map(
     stores.map((store) => [String(store._id), store as Record<string, any>]),
   );
+
+  const disputeMap = new Map<string, Record<string, any>>();
+  for (const dispute of disputes) {
+    const key = String(dispute.order);
+    if (!disputeMap.has(key)) disputeMap.set(key, dispute as Record<string, any>);
+  }
 
   const context = await loadOrderGroupContext(selected);
 
@@ -269,6 +288,16 @@ export async function getCustomerOrderGroup(
     masterOrderNumber: key,
     orders: orders.map((order) => {
       const store = storeMap.get(String(order.store)) ?? null;
+      const dispute = disputeMap.get(String(order._id)) ?? null;
+      const disputeStatus = dispute
+        ? normalizeDisputeStatus(String(dispute.status))
+        : null;
+      const hasOpenDispute = Boolean(
+        disputeStatus && !["RESOLVED", "CLOSED"].includes(disputeStatus),
+      );
+      const eligibility = disputeEligibility(order as Record<string, any>, {
+        hasOpenDispute,
+      });
 
       return {
         _id: String(order._id),
@@ -307,6 +336,24 @@ export async function getCustomerOrderGroup(
         expectedDeliveryAt: order.expectedDeliveryAt ?? null,
         deliveredAt: order.deliveredAt ?? null,
         cancelledAt: order.cancelledAt ?? null,
+        dispute: dispute
+          ? {
+              _id: String(dispute._id),
+              reference: dispute.reference,
+              type: dispute.type,
+              category: disputeCategoryFor(
+                dispute.type as string | null,
+                (dispute.category as string | null) ?? null,
+              ),
+              status: disputeStatus,
+              subject: dispute.subject,
+              createdAt: dispute.createdAt ?? null,
+              resolvedAt: dispute.resolvedAt ?? null,
+            }
+          : null,
+        canDispute: eligibility.eligible,
+        disputeBlockedReason: eligibility.reason,
+        disputeWindowEndsAt: eligibility.windowEndsAt ?? null,
         createdAt: (order as unknown as { createdAt?: Date }).createdAt ?? null,
       };
     }),
@@ -315,4 +362,134 @@ export async function getCustomerOrderGroup(
     summary: groupSummary(context.orders as OrderDocument[]),
     timeline: orderTimelineForContext(context),
   };
+}
+
+/**
+ * Customer acknowledgement that the parcel arrived. It marks the sub-order
+ * delivered (when it was only shipped) and releases the vendor's escrow
+ * immediately instead of waiting out the inspection window.
+ *
+ * A dispute still blocks the release, but the delivery fact itself is always
+ * recorded because it cannot be undone by a later complaint.
+ */
+export async function confirmCustomerReceipt(
+  customerId: string,
+  orderId: string,
+) {
+  const order = await Order.findOne({ _id: orderId, customer: customerId });
+  if (!order) throw createError("Order not found", 404);
+
+  if (!["shipped", "delivered"].includes(order.status)) {
+    throw createError(
+      "Only a shipped or delivered order can be confirmed as received.",
+      409,
+    );
+  }
+
+  const now = new Date();
+
+  if (order.status === "shipped") {
+    order.status = "delivered";
+    order.deliveredAt = now;
+    order.timeline = order.timeline ?? [];
+    order.timeline.push({
+      type: "delivered",
+      occurredAt: now,
+      description: "Delivery confirmed by the customer.",
+      source: "customer",
+    });
+    await order.save();
+
+    const shipment = await Shipment.findOne({ order: order._id });
+    if (shipment && shipment.status !== "delivered") {
+      shipment.status = "delivered";
+      shipment.deliveredAt = now;
+      shipment.lastEventAt = now;
+      await shipment.save();
+    }
+  } else if (!order.deliveredAt) {
+    order.deliveredAt = now;
+    await order.save();
+  }
+
+  const release = await releaseEscrowForOrder(order._id, {
+    reason: "Customer confirmed receipt.",
+    force: true,
+  });
+
+  return {
+    order,
+    released: release.released,
+    releaseBlockedBy: release.released ? null : release.reason,
+  };
+}
+
+/**
+ * Customer cancellation, allowed only until the vendor accepts the order.
+ *
+ * Once the vendor accepts, the goods are committed and the customer's route out
+ * is the dispute flow instead. A paid order is refunded automatically; the
+ * cancellation is saved first so a provider outage cannot trap the customer in
+ * an order they were entitled to cancel.
+ */
+export async function cancelCustomerOrder(
+  customerId: string,
+  orderId: string,
+  reason?: string | null,
+) {
+  const order = await Order.findOne({ _id: orderId, customer: customerId });
+  if (!order) throw createError("Order not found", 404);
+
+  const alreadyCancelled = order.status === "cancelled";
+
+  if (!alreadyCancelled && order.status !== "pending") {
+    throw createError(
+      order.status === "refunded"
+        ? "This order has already been refunded."
+        : "The vendor has already accepted this order. Open a dispute instead of cancelling.",
+      409,
+    );
+  }
+
+  if (!alreadyCancelled) {
+    const now = new Date();
+    order.status = "cancelled";
+    order.cancelledAt = now;
+    order.timeline = order.timeline ?? [];
+    order.timeline.push({
+      type: "cancelled",
+      occurredAt: now,
+      description: reason
+        ? `Order cancelled by the customer: ${reason}`
+        : "Order cancelled by the customer before vendor acceptance.",
+      source: "customer",
+    });
+
+    const shipment = await Shipment.findOne({ order: order._id });
+    if (shipment && !["delivered", "cancelled"].includes(shipment.status)) {
+      shipment.status = "cancelled";
+      shipment.cancelledAt = now;
+      shipment.cancelReason = "Cancelled by customer";
+      shipment.lastEventAt = now;
+      await shipment.save();
+    }
+
+    await order.save();
+  }
+
+  let refund = null;
+
+  if (order.paymentStatus === "paid") {
+    try {
+      refund = await initiateOrderRefund({
+        orderId: String(order._id),
+        reason:
+          reason ?? "Customer cancelled before the vendor accepted the order.",
+      });
+    } catch (error) {
+      console.error("[orders] automatic refund after cancellation failed", error);
+    }
+  }
+
+  return { order, refund, alreadyCancelled };
 }

@@ -10,6 +10,7 @@ import {
   applyPaymentSuccess,
   markCheckoutPaymentFailed,
 } from "./apply";
+import { applyRefundWebhook } from "./refunds";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -70,7 +71,6 @@ export async function processPaystackWebhook(
   const reference =
     typeof data.reference === "string" ? data.reference.trim() : "";
   const status = typeof data.status === "string" ? data.status : "";
-
   const now = input.now ?? new Date();
   const key = hash(
     `${event}:${reference}:${String(data.id ?? "")}:${status}`,
@@ -105,6 +105,25 @@ export async function processPaystackWebhook(
     }
 
     throw error;
+  }
+
+  // Refunds reference the original transaction (and the refund id) rather than
+  // a checkout, so they are applied before the checkout lookup below.
+  if (event.startsWith("refund.")) {
+    const outcome = await applyRefundWebhook({ event, data, now });
+
+    ledger.status = outcome.handled ? "processed" : "ignored";
+    ledger.error = outcome.handled ? null : outcome.message;
+    ledger.processedAt = new Date();
+    await ledger.save();
+
+    return {
+      received: true,
+      duplicate: false,
+      processed: outcome.processed,
+      status: outcome.handled ? "processed" : "ignored",
+      message: outcome.message,
+    };
   }
 
   if (!reference) {

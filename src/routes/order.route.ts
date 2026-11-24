@@ -1,5 +1,7 @@
 import { Router } from "express";
 import {
+  cancelCustomerOrderController,
+  confirmReceipt,
   getCustomerOrder,
   getOrder,
   getOrderTimeline,
@@ -7,6 +9,8 @@ import {
   listOrders,
   listOrderShipments,
   listOrderSubOrders,
+  refundOrder,
+  syncOrderRefundStatus,
 } from "@/controllers/order";
 import {
   getVendorOrderController,
@@ -41,6 +45,18 @@ orderRouter.get(
   isAuthenticated,
   authorizeRoles("user"),
   getCustomerOrder,
+);
+orderRouter.post(
+  "/customer/:orderId/confirm-receipt",
+  isAuthenticated,
+  authorizeRoles("user"),
+  confirmReceipt,
+);
+orderRouter.post(
+  "/customer/:orderId/cancel",
+  isAuthenticated,
+  authorizeRoles("user"),
+  cancelCustomerOrderController,
 );
 
 // Vendor fulfilment routes. The vendor id is resolved from the token, and the
@@ -112,6 +128,20 @@ orderRouter.get(
   requireAdmin,
   requirePermission("orders.view"),
   listOrderShipments,
+);
+orderRouter.post(
+  "/:orderId/admin/refund",
+  isAuthenticated,
+  requireAdmin,
+  requirePermission("refunds.manage"),
+  refundOrder,
+);
+orderRouter.post(
+  "/:orderId/admin/refund/sync",
+  isAuthenticated,
+  requireAdmin,
+  requirePermission("refunds.manage"),
+  syncOrderRefundStatus,
 );
 
 export default orderRouter;

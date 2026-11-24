@@ -70,6 +70,7 @@ async function paystackRequest<T>(
   path: string,
   init: RequestInit = {},
   fetchImpl: FetchLike = fetch,
+  failureLabel = "Payment initialisation failed",
 ): Promise<PaystackEnvelope<T>> {
   if (!isPaystackConfigured) {
     throw createError(
@@ -121,7 +122,7 @@ async function paystackRequest<T>(
       `Paystack returned HTTP ${response.status}`;
 
     throw createError(
-      `Payment initialisation failed: ${message}`,
+      `${failureLabel}: ${message}`,
       response.status >= 400 && response.status < 500 ? 400 : 502,
     );
   }
@@ -260,6 +261,145 @@ export function verifyPaystackSignature(
     providedBuffer.length === expectedBuffer.length &&
     crypto.timingSafeEqual(providedBuffer, expectedBuffer)
   );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Refunds                                                                    */
+/* -------------------------------------------------------------------------- */
+
+export type PaystackRefundStatus = "pending" | "processing" | "processed" | "failed";
+
+export interface PaystackRefundResult {
+  /** Provider refund id. */
+  id: string | null;
+  status: PaystackRefundStatus;
+  /** Whole Naira. */
+  amount: number;
+  /** Reference of the transaction that is being refunded. */
+  transactionReference: string | null;
+  raw: Record<string, unknown>;
+}
+
+interface PaystackRefundPayload {
+  id?: number | string | null;
+  status?: string | null;
+  amount?: number | null;
+  transaction?: unknown;
+  [key: string]: unknown;
+}
+
+/**
+ * Paystack reports refunds in four states. Anything undocumented is treated as
+ * pending, because claiming a refund completed without provider evidence would
+ * release goods for free.
+ */
+export function mapPaystackRefundStatus(
+  value?: string | null,
+): PaystackRefundStatus {
+  const normalised = (value ?? "").trim().toLowerCase();
+
+  if (normalised === "processed") return "processed";
+  if (normalised === "failed") return "failed";
+  if (normalised === "processing") return "processing";
+
+  return "pending";
+}
+
+function refundTransactionReference(transaction: unknown): string | null {
+  if (typeof transaction === "string" && transaction.trim()) {
+    return transaction.trim();
+  }
+
+  if (transaction && typeof transaction === "object") {
+    const reference = (transaction as { reference?: unknown }).reference;
+    if (typeof reference === "string" && reference.trim()) {
+      return reference.trim();
+    }
+
+    const id = (transaction as { id?: unknown }).id;
+    if (typeof id === "number" || (typeof id === "string" && id.trim())) {
+      return String(id);
+    }
+  }
+
+  return null;
+}
+
+function mapPaystackRefund(
+  payload: PaystackRefundPayload | undefined | null,
+): PaystackRefundResult {
+  const data = payload ?? {};
+
+  return {
+    id:
+      data.id === undefined || data.id === null || data.id === ""
+        ? null
+        : String(data.id),
+    status: mapPaystackRefundStatus(data.status),
+    amount: Math.round(Number(data.amount ?? 0) / 100),
+    transactionReference: refundTransactionReference(data.transaction),
+    raw: data as Record<string, unknown>,
+  };
+}
+
+/**
+ * POST /refund
+ *
+ * `transaction` is the original Paystack transaction reference (or id) and
+ * `amount` is optional; omitting it refunds the full transaction.
+ */
+export async function createPaystackRefund(
+  input: {
+    transaction: string;
+    /** Whole Naira. Omit for a full refund. */
+    amount?: number;
+    merchantNote?: string;
+  },
+  fetchImpl: FetchLike = fetch,
+): Promise<PaystackRefundResult> {
+  if (!input.transaction.trim()) {
+    throw createError("The payment has no provider reference to refund.", 409);
+  }
+
+  const body = await paystackRequest<PaystackRefundPayload>(
+    "/refund",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        transaction: input.transaction,
+        ...(input.amount === undefined
+          ? {}
+          : { amount: Math.round(input.amount * 100) }),
+        ...(input.merchantNote ? { merchant_note: input.merchantNote } : {}),
+      }),
+    },
+    fetchImpl,
+    "Refund request failed",
+  );
+
+  return mapPaystackRefund(payloadOf(body));
+}
+
+/**
+ * GET /refund/:id — used to confirm a refund when the provider webhook never
+ * arrives. Read-only; the money movement is applied by the refund service.
+ */
+export async function fetchPaystackRefund(
+  refundId: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<PaystackRefundResult> {
+  const body = await paystackRequest<PaystackRefundPayload>(
+    `/refund/${encodeURIComponent(refundId)}`,
+    { method: "GET" },
+    fetchImpl,
+    "Refund lookup failed",
+  );
+
+  return mapPaystackRefund(payloadOf(body));
+}
+
+function payloadOf<T>(body: PaystackEnvelope<T>): T | null {
+  return body?.data ?? null;
 }
 
 export function paymentProviderStatus() {

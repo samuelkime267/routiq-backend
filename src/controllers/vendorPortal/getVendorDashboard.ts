@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { vendorFinanceQuerySchema } from "@/schemas/vendorPortal";
 import { storeAccessSummary } from "@/services/vendorPortal/access";
+import { maybeSweepEscrowReleases } from "@/services/escrow/release";
 import { getVendorDashboard } from "@/services/vendorPortal/finance";
 import { vendorContext } from "./context";
 
@@ -11,6 +12,7 @@ export const getVendorDashboardController = async (
 ) => {
   try {
     const { vendor, store } = await vendorContext(req);
+    await maybeSweepEscrowReleases();
     const query = vendorFinanceQuerySchema.parse(req.query);
     const dashboard = await getVendorDashboard(
       String(vendor._id),

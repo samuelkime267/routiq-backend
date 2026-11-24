@@ -44,6 +44,7 @@ export const ORDER_TIMELINE_EVENT_TYPES = [
   "created",
   "payment_confirmed",
   "vendor_notified",
+  "confirmed",
   "processing",
   "shipment_created",
   "picked_up",

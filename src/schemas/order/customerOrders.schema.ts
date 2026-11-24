@@ -17,4 +17,23 @@ export const customerOrderParamSchema = z.object({
   reference: z.string().trim().min(4).max(80),
 });
 
+/**
+ * Sub-order id used by customer actions such as confirming receipt. The
+ * customer is still taken from the token, so the id alone grants nothing.
+ */
+export const customerReceiptParamSchema = z.object({
+  orderId: z
+    .string()
+    .trim()
+    .regex(/^[a-f\d]{24}$/i, "Enter a valid order id"),
+});
+
+export const customerCancelOrderSchema = z.object({
+  reason: z.string().trim().max(300).optional(),
+});
+
+export type CustomerCancelOrderInput = z.infer<
+  typeof customerCancelOrderSchema
+>;
+
 export type CustomerOrdersQuery = z.infer<typeof customerOrdersQuerySchema>;

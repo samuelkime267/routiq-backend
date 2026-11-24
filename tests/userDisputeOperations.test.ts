@@ -242,25 +242,19 @@ describe("dispute operations", () => {
     expect(dispute.save).toHaveBeenCalled();
   });
 
-  it("records a resolution and never touches financial records", async () => {
+  it("refuses to resolve through the status action", async () => {
     const dispute = disputeDoc("OPEN");
     vi.mocked(Dispute.findById).mockResolvedValueOnce(dispute as never);
 
-    await updateDisputeStatus(DISPUTE_ID, admin, {
-      status: "RESOLVED",
-      resolution: "Refund approved after vendor review.",
-    });
-
-    expect(dispute.status).toBe("RESOLVED");
-    expect(dispute.resolvedAt).toBeInstanceOf(Date);
-    expect(dispute.history[0]).toMatchObject({
-      action: "resolved",
-      toStatus: "RESOLVED",
-    });
-    expect(recordActivity).toHaveBeenCalledWith(
-      expect.objectContaining({
-        metadata: expect.objectContaining({ escrowModified: false }),
+    await expect(
+      updateDisputeStatus(DISPUTE_ID, admin, {
+        status: "RESOLVED",
+        resolution: "Refund approved after vendor review.",
       }),
-    );
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    expect(dispute.status).toBe("OPEN");
+    expect(dispute.save).not.toHaveBeenCalled();
+    expect(recordActivity).not.toHaveBeenCalled();
   });
 });

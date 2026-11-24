@@ -33,6 +33,7 @@ import settingsRouter from "./routes/settings.route";
 import addressRouter from "./routes/address.route";
 import checkoutRouter from "./routes/checkout.route";
 import paymentRouter from "./routes/payment.route";
+import internalRouter from "./routes/internal.route";
 import { initializeAdminRoles } from "@/services/adminRoles";
 import morgan from "morgan";
 const app = express();
@@ -100,6 +101,7 @@ app.use("/api/v1/shipments", shipmentRouter);
 app.use("/api/v1/addresses", addressRouter);
 app.use("/api/v1/checkout", checkoutRouter);
 app.use("/api/v1/payments", paymentRouter);
+app.use("/api/v1/internal", internalRouter);
 
 app.use(errorMiddleware);
 
