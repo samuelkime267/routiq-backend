@@ -316,6 +316,8 @@ export interface ShipbubbleRateOption {
   estimatedDaysMin: number | null;
   estimatedDaysMax: number | null;
   estimatedDeliveryText: string | null;
+  /** Ties a rate row to the request that produced it; required to book. */
+  requestToken: string | null;
   raw: unknown;
 }
 
@@ -423,6 +425,9 @@ export async function fetchShipbubbleRates(
       : Array.isArray(data.rates)
         ? data.rates
         : [];
+  const requestToken = Array.isArray(data)
+    ? null
+    : (data.request_token ?? null);
 
   return rows.flatMap((row) => {
     const fee =
@@ -453,8 +458,77 @@ export async function fetchShipbubbleRates(
         estimatedDaysMax: etaMax,
         estimatedDeliveryText:
           row.delivery_eta ?? row.eta ?? row.estimated_delivery ?? null,
+        requestToken:
+          row.request_token ??
+          (typeof requestToken === "string" ? requestToken : null),
         raw: row,
       },
     ];
   });
+}
+
+export interface ShipbubbleCreateShipmentInput {
+  requestToken: string;
+  courierId: string;
+  serviceCode: string;
+}
+
+export interface ShipbubbleCreatedShipment {
+  providerOrderId: string | null;
+  status: string | null;
+  trackingNumber: string | null;
+  trackingUrl: string | null;
+  courierName: string | null;
+  courierPhone: string | null;
+  courierEmail: string | null;
+  estimatedDeliveryAt: string | null;
+  raw: unknown;
+}
+
+/**
+ * Books a courier for a paid order.
+ *
+ * The request token comes from the rate lookup the customer paid against, but
+ * tokens expire after seven days, so fulfilment always re-quotes and passes a
+ * freshly issued token rather than trusting the snapshot stored at checkout.
+ */
+export async function createShipbubbleShipment(
+  input: ShipbubbleCreateShipmentInput,
+  fetchImpl: FetchLike = fetch,
+): Promise<ShipbubbleCreatedShipment> {
+  const body = await shipbubbleRequest<Record<string, any>>(
+    "/shipping/labels",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        request_token: input.requestToken,
+        courier_id: input.courierId,
+        service_code: input.serviceCode,
+      }),
+    },
+    fetchImpl,
+  );
+
+  const data = body.data ?? {};
+  const courier = data.courier ?? {};
+
+  return {
+    providerOrderId: data.order_id ? String(data.order_id) : null,
+    status: data.status ? String(data.status) : null,
+    trackingNumber: courier.tracking_code
+      ? String(courier.tracking_code)
+      : data.tracking_number
+        ? String(data.tracking_number)
+        : null,
+    trackingUrl: data.tracking_url ? String(data.tracking_url) : null,
+    courierName: courier.name ? String(courier.name) : null,
+    courierPhone: courier.phone ? String(courier.phone) : null,
+    courierEmail: courier.email ? String(courier.email) : null,
+    estimatedDeliveryAt: data.estimated_delivery
+      ? String(data.estimated_delivery)
+      : data.eta
+        ? String(data.eta)
+        : null,
+    raw: data,
+  };
 }

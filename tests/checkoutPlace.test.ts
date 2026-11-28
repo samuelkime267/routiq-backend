@@ -252,6 +252,10 @@ const input = (overrides: Record<string, unknown> = {}) => ({
   key: "key-1",
   items: [{ productId: "p1", quantity: 1, expectedUnitPrice: 53500 }],
   addressId: "a1",
+  deliverySelections: {
+    s1: "platform:standard",
+    s2: "platform:standard",
+  },
   ...overrides,
 });
 
@@ -513,7 +517,7 @@ describe("placeCheckout", () => {
     const fingerprint = checkoutFingerprint(
       [{ productId: "p1", quantity: 1 }],
       "a1",
-      {},
+      { s1: "platform:standard", s2: "platform:standard" },
     );
     const intent = makeIntent({
       status: "initialized",
@@ -666,7 +670,7 @@ describe("placeCheckout", () => {
     const fingerprint = checkoutFingerprint(
       [{ productId: "p1", quantity: 1 }],
       "a1",
-      {},
+      { s1: "platform:standard", s2: "platform:standard" },
     );
     const intent = makeIntent({
       status: "failed",

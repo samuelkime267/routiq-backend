@@ -1,4 +1,5 @@
 export * from "./listCategories";
+export * from "./listCategoryOptions";
 export * from "./getCategory";
 export * from "./listCategoryProducts";
 export * from "./listFeaturedProducts";

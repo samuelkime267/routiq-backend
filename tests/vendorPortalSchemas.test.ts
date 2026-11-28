@@ -19,7 +19,7 @@ describe("vendor product schemas", () => {
   it("accepts a minimal product and applies the stock default", () => {
     const parsed = createVendorProductSchema.parse({
       name: "Ankara Tote",
-      category: "Bags",
+      category: "Fashion & Apparel",
       price: 12500,
       images: ["https://cdn.routiq.test/tote.webp"],
     });
@@ -31,7 +31,7 @@ describe("vendor product schemas", () => {
   it("rejects moderation and placement fields the vendor does not own", () => {
     const result = createVendorProductSchema.safeParse({
       name: "Ankara Tote",
-      category: "Bags",
+      category: "Fashion & Apparel",
       price: 12500,
       status: "approved",
       featured: true,

@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import Dispute, {
   disputeCategoryFor,
   normalizeDisputeStatus,
@@ -20,6 +19,7 @@ import { initiateOrderRefund } from "@/services/payments/refunds";
 import { queryOrders } from "@/services/orders/query";
 import { deriveFulfillmentStatus } from "@/services/orders/status";
 import { buildOrderTimeline } from "@/services/orders/timeline";
+import { createOrderShipment } from "@/services/shipments/create";
 import type { VendorOrderListQuery } from "@/schemas/vendorPortal";
 import { assertVendorCanSell } from "./access";
 
@@ -387,20 +387,11 @@ export async function transitionVendorOrder(
   return order;
 }
 
-function shipmentTrackingNumber() {
-  return `RQ-TRK-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${crypto
-    .randomInt(100000, 999999)}`;
-}
-
 export async function shipVendorOrder(
   vendor: Pick<UserDocument, "_id" | "name" | "role">,
   store: StoreDocument,
   order: OrderDocument,
   input: {
-    courierName: string;
-    trackingNumber: string;
-    trackingUrl?: string;
-    estimatedDeliveryAt?: string;
     note?: string;
   },
 ) {
@@ -418,84 +409,18 @@ export async function shipVendorOrder(
   }
 
   const now = new Date();
-  const estimated = input.estimatedDeliveryAt
-    ? new Date(input.estimatedDeliveryAt)
-    : null;
-
-  if (estimated && Number.isNaN(estimated.getTime())) {
-    throw createError("Enter a valid estimated delivery date", 400);
-  }
-
-  let shipment = await Shipment.findOne({ order: order._id });
-
-  if (shipment) {
-    if (["delivered", "cancelled", "failed"].includes(shipment.status)) {
-      throw createError(
-        `This shipment is already ${shipment.status} and cannot be updated.`,
-        400,
-      );
-    }
-
-    shipment.courier = {
-      name: input.courierName,
-      email: shipment.courier?.email ?? null,
-      phone: shipment.courier?.phone ?? null,
-      trackingCode: input.trackingNumber,
-      trackingMessage: shipment.courier?.trackingMessage ?? null,
-    };
-    shipment.trackingUrl = input.trackingUrl ?? shipment.trackingUrl ?? null;
-    shipment.estimatedDeliveryAt = estimated ?? shipment.estimatedDeliveryAt;
-    shipment.status = "in_transit";
-    shipment.providerStatus = "in_transit";
-    shipment.lastEventAt = now;
-    shipment.events.push({
-      key: `vendor-shipped-${now.getTime()}`,
-      status: "in_transit",
-      message:
-        input.note ??
-        `Handed to ${input.courierName} with tracking ${input.trackingNumber}.`,
-      occurredAt: now,
-      source: "system",
-    });
-    await shipment.save();
-  } else {
-    shipment = await Shipment.create({
-      order: order._id,
-      trackingNumber: shipmentTrackingNumber(),
-      provider: "manual",
-      status: "in_transit",
-      providerStatus: "in_transit",
-      trackingUrl: input.trackingUrl ?? null,
-      courier: {
-        name: input.courierName,
-        trackingCode: input.trackingNumber,
-      },
-      estimatedDeliveryAt: estimated,
-      lastEventAt: now,
-      events: [
-        {
-          key: `vendor-shipped-${now.getTime()}`,
-          status: "in_transit",
-          message:
-            input.note ??
-            `Handed to ${input.courierName} with tracking ${input.trackingNumber}.`,
-          occurredAt: now,
-          source: "system",
-        },
-      ],
-      providerResponse: {
-        source: "vendor",
-        courierName: input.courierName,
-        courierTrackingNumber: input.trackingNumber,
-      },
-    });
-  }
+  const booked = await createOrderShipment({
+    order,
+    store,
+    note: input.note ?? null,
+  });
+  const courierName = booked.courierName ?? "the selected courier";
 
   order.status = "shipped";
   pushTimeline(
     order,
     "shipment_created",
-    `Shipment handed to ${input.courierName}. Tracking: ${input.trackingNumber}.`,
+    `Shipment booked with ${courierName}. Tracking: ${booked.trackingNumber}.`,
     now,
   );
   await order.save();
@@ -504,17 +429,18 @@ export async function shipVendorOrder(
     type: "shipment_updated",
     channel: "marketplace",
     title: "Order shipped",
-    description: `${order.orderNumber} was handed to ${input.courierName}.`,
+    description: `${order.orderNumber} was booked with ${courierName}.`,
     actor: orderActor(vendor),
     subject: { type: "order", id: order._id, label: order.orderNumber },
     href: `/orders/${order._id}`,
     metadata: {
-      courier: input.courierName,
-      trackingNumber: input.trackingNumber,
+      courier: courierName,
+      trackingNumber: booked.trackingNumber,
+      providerOrderId: booked.providerOrderId,
     },
   });
 
-  return { order, shipment };
+  return { order, shipment: booked.shipment };
 }
 
 /** Cancellation is a status transition, exposed separately for clarity. */

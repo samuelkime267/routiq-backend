@@ -18,10 +18,6 @@ export const shipVendorOrderController = async (
       store,
       order,
       req.body as {
-        courierName: string;
-        trackingNumber: string;
-        trackingUrl?: string;
-        estimatedDeliveryAt?: string;
         note?: string;
       },
     );

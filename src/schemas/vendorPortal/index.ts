@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PRODUCT_CATEGORIES } from "@/config/categories";
 import {
   BANK_ACCOUNT_REGEX,
   BANK_CODE_REGEX,
@@ -97,7 +98,9 @@ const images = z
 export const createVendorProductSchema = z
   .object({
     name: z.string().trim().min(2, "Product name is required").max(140),
-    category: z.string().trim().min(2, "Category is required").max(80),
+    category: z.enum(PRODUCT_CATEGORIES, {
+      error: "Select a category from the list",
+    }),
     description: z.string().trim().max(2000).optional(),
     price: money,
     compareAtPrice: money.optional(),
@@ -171,16 +174,13 @@ export const vendorOrderStatusSchema = z
   })
   .strict();
 
+/**
+ * Shipment creation no longer accepts courier or tracking input. Shipbubble
+ * books the courier the customer selected at checkout; the vendor may only add
+ * an optional note for the customer.
+ */
 export const vendorShipOrderSchema = z
   .object({
-    courierName: z.string().trim().min(2, "Courier name is required").max(120),
-    trackingNumber: z
-      .string()
-      .trim()
-      .min(2, "Tracking number is required")
-      .max(120),
-    trackingUrl: z.string().trim().url("Enter a valid tracking URL").optional(),
-    estimatedDeliveryAt: optionalDate,
     note: z.string().trim().max(500).optional(),
   })
   .strict();

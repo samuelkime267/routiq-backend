@@ -102,6 +102,27 @@ const orderTimelineEventSchema = new mongoose.Schema(
   { _id: true },
 );
 
+/**
+ * The courier the customer chose at checkout. Shipbubble is booked from this
+ * snapshot, so fulfilment never depends on a vendor re-entering courier or
+ * tracking details.
+ */
+const orderDeliverySchema = new mongoose.Schema(
+  {
+    provider: { type: String, default: null, trim: true },
+    optionId: { type: String, default: null, trim: true },
+    courierId: { type: String, default: null, trim: true },
+    courierName: { type: String, default: null, trim: true },
+    serviceCode: { type: String, default: null, trim: true },
+    service: { type: String, default: null, trim: true },
+    fee: { type: Number, default: 0, min: 0 },
+    estimatedDaysMin: { type: Number, default: null, min: 0 },
+    estimatedDaysMax: { type: Number, default: null, min: 0 },
+    estimatedDeliveryText: { type: String, default: null, trim: true },
+  },
+  { _id: false },
+);
+
 const orderSchema = new mongoose.Schema(
   {
     orderNumber: {
@@ -165,6 +186,8 @@ const orderSchema = new mongoose.Schema(
     shippingCity: { type: String, default: null },
     shippingState: { type: String, default: null },
     shippingAddress: { type: orderShippingAddressSchema, default: null },
+    /** Courier snapshot selected by the customer at checkout. */
+    delivery: { type: orderDeliverySchema, default: null },
     /** Explicit, append-only order events recorded by the owning workflow. */
     timeline: { type: [orderTimelineEventSchema], default: [] },
     placedAt: { type: Date, default: Date.now, index: true },

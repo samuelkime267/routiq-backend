@@ -27,6 +27,7 @@ import {
   type CheckoutQuote,
   type CheckoutSummary,
 } from "./quote";
+import type { DeliveryOption } from "@/services/delivery";
 import {
   generateOrderNumbers,
   generatePaymentReferences,
@@ -222,6 +223,31 @@ function snapshotFromQuote(quote: CheckoutQuote) {
   };
 }
 
+/**
+ * Persists the courier the customer selected. The option id for Shipbubble is
+ * `shipbubble:<courierId>:<serviceCode>`, which is the pair the label API needs
+ * when the vendor later creates the shipment.
+ */
+function deliverySnapshot(option: DeliveryOption | null) {
+  if (!option) return null;
+
+  const [, courierId, ...serviceParts] = option.id.split(":");
+  const isShipbubble = option.provider === "shipbubble";
+
+  return {
+    provider: option.provider,
+    optionId: option.id,
+    courierId: isShipbubble ? (courierId ?? null) : null,
+    courierName: option.courier,
+    serviceCode: isShipbubble ? serviceParts.join(":") || null : null,
+    service: option.service,
+    fee: option.fee,
+    estimatedDaysMin: option.estimatedDaysMin,
+    estimatedDaysMax: option.estimatedDaysMax,
+    estimatedDeliveryText: option.estimatedDeliveryText,
+  };
+}
+
 export function checkoutSummaryFromIntent(
   intent: CheckoutIntentDocument,
 ): CheckoutSummary {
@@ -362,6 +388,33 @@ export async function placeCheckout(
     },
     { fetchImpl: options.fetchImpl, now },
   );
+
+  // The quote can fall back to the cheapest courier for display, but payment is
+  // only allowed after the customer explicitly selects one for every store.
+  const missingCourier = quote.groups.filter(
+    (group) => !deliverySelections[group.store._id],
+  );
+
+  if (missingCourier.length) {
+    return {
+      kind: "blocked",
+      message: `Select a courier for ${missingCourier
+        .map((group) => group.store.name)
+        .join(", ")} before paying.`,
+      quote: {
+        ...quote,
+        blocking: true,
+        issues: [
+          ...quote.issues,
+          ...missingCourier.map((group) => ({
+            code: "delivery_unavailable" as const,
+            message: `Select a courier for ${group.store.name}.`,
+            storeId: group.store._id,
+          })),
+        ],
+      },
+    };
+  }
 
   if (!quote.groups.length || quote.blocking || !quote.deliveryAvailable) {
     return {
@@ -508,6 +561,7 @@ export async function placeCheckout(
         shippingCity: address?.city ?? null,
         shippingState: address?.state ?? null,
         shippingAddress,
+        delivery: deliverySnapshot(group.selectedDelivery),
         placedAt: now,
         expectedDeliveryAt: group.estimatedDeliveryAt
           ? new Date(group.estimatedDeliveryAt)
