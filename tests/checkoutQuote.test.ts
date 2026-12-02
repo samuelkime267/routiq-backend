@@ -36,7 +36,6 @@ const settings = {
   shipping: {
     ...DEFAULT_SETTINGS.shipping,
     defaultDeliveryFee: 1500,
-    freeShippingThreshold: null,
     estimatedDeliveryDays: 3,
   },
 } as PlatformSettingsView;

@@ -90,8 +90,7 @@ const platformSettingSchema = new mongoose.Schema(
         enum: ["shipbubble"],
         default: "shipbubble",
       },
-      defaultDeliveryFee: { type: Number, min: 0, default: 0 },
-      freeShippingThreshold: { type: Number, min: 0, default: null },
+      defaultDeliveryFee: { type: Number, min: 0, default: 2500 },
       estimatedDeliveryDays: { type: Number, min: 1, max: 30, default: 3 },
     },
     notifications: {

@@ -10,7 +10,7 @@ import ProductReview from "@/models/productReview.model";
 import type { StoreDocument } from "@/models/store.model";
 import type { UserDocument } from "@/models/user.model";
 import { actorFromUser, recordActivity } from "@/lib/activity";
-import { createError, slugify } from "@/utils";
+import { createError, sanitizeRichText, slugify } from "@/utils";
 import { assertVendorCanSell } from "./access";
 import type {
   CreateVendorProductInput,
@@ -29,7 +29,22 @@ const MODERATED_FIELDS = [
   "category",
   "description",
   "images",
+  "features",
+  "specifications",
+  "variants",
 ] as const;
+
+/** Variant stock is the source of truth when variants are present. */
+function derivedStock(input: {
+  variants?: Array<{ stock: number }>;
+  stock?: number;
+}) {
+  if (input.variants && input.variants.length > 0) {
+    return input.variants.reduce((sum, variant) => sum + variant.stock, 0);
+  }
+
+  return input.stock ?? 0;
+}
 
 export interface VendorProductListResult {
   products: unknown[];
@@ -245,25 +260,53 @@ export async function createVendorProduct(
     slug,
     sku,
     category: input.category,
-    description: input.description ?? null,
+    description: sanitizeRichText(input.description),
     price: input.price,
-    compareAtPrice: input.compareAtPrice ?? null,
-    stock: input.stock,
+    discountedPrice: input.discountedPrice ?? null,
+    compareAtPrice: null,
+    stock: derivedStock(input),
+    variantName: input.variantName ?? null,
+    variants: input.variants ?? [],
+    features: input.features ?? [],
+    specifications: input.specifications ?? [],
+    shipping: input.shipping ?? {},
     images: input.images,
-    status: "draft",
+    status: input.submitForReview ? "pending" : "draft",
     publicationStatus: "unpublished",
   });
 
-  await recordActivity({
-    type: "product_updated",
-    channel: "marketplace",
-    title: "Product draft created",
-    description: `${input.name} was added to the catalogue as a draft.`,
-    actor: actorFromUser(vendor),
-    subject: { type: "product", id: product._id, label: input.name },
-    href: `/products/${product._id}/edit`,
-    metadata: { store: String(store._id) },
-  });
+  if (input.submitForReview) {
+    await Promise.all([
+      recordReview(product, {
+        action: "submitted",
+        fromStatus: "draft",
+        toStatus: "pending",
+        actorId: vendor._id,
+        message: "Submitted for catalogue review.",
+      }),
+      recordActivity({
+        type: "product_submitted",
+        channel: "marketplace",
+        title: "Product submitted",
+        description: `${input.name} is waiting for catalogue review.`,
+        actor: actorFromUser(vendor),
+        subject: { type: "product", id: product._id, label: input.name },
+        href: `/products/${product._id}/edit`,
+        metadata: { store: String(store._id) },
+      }),
+    ]);
+  } else {
+    await recordActivity({
+      type: "product_updated",
+      channel: "marketplace",
+      title: "Product draft created",
+      description: `${input.name} was added to the catalogue as a draft.`,
+      actor: actorFromUser(vendor),
+      subject: { type: "product", id: product._id, label: input.name },
+      href: `/products/${product._id}/edit`,
+      metadata: { store: String(store._id) },
+    });
+  }
 
   return product;
 }
@@ -275,19 +318,20 @@ function contentChanged(
   return MODERATED_FIELDS.some((field) => {
     if (!(field in input)) return false;
 
-    if (field === "images") {
-      const next = input.images ?? [];
-      const current = product.images ?? [];
-      return (
-        next.length !== current.length ||
-        next.some((image, index) => image !== current[index])
-      );
+    const next = input[field] ?? null;
+    const current =
+      (product as unknown as Record<string, unknown>)[field] ?? null;
+
+    if (
+      field === "images" ||
+      field === "features" ||
+      field === "specifications" ||
+      field === "variants"
+    ) {
+      return JSON.stringify(next) !== JSON.stringify(current);
     }
 
-    const next = (input[field] ?? null) as string | null;
-    const current = (product[field] ?? null) as string | null;
-
-    return (next ?? "") !== (current ?? "");
+    return String(next ?? "") !== String(current ?? "");
   });
 }
 
@@ -316,19 +360,44 @@ export async function updateVendorProduct(
   const reReview =
     product.status === "approved" && contentChanged(product, input);
 
+  if (
+    input.discountedPrice !== undefined &&
+    input.discountedPrice !== null &&
+    input.discountedPrice >= (input.price ?? product.price)
+  ) {
+    throw createError(
+      "The discounted price must be lower than the price.",
+      422,
+    );
+  }
+
+  const record = product as unknown as Record<string, unknown>;
+
   for (const field of [
     "name",
     "category",
-    "description",
     "price",
-    "compareAtPrice",
-    "stock",
+    "discountedPrice",
+    "variantName",
     "images",
+    "variants",
+    "features",
+    "specifications",
+    "shipping",
   ] as const) {
     if (field in input) {
-      (product as unknown as Record<string, unknown>)[field] =
-        input[field] ?? null;
+      record[field] = input[field] ?? null;
     }
+  }
+
+  if ("description" in input) {
+    record.description = sanitizeRichText(input.description);
+  }
+
+  if (input.variants !== undefined) {
+    record.stock = derivedStock({ variants: input.variants });
+  } else if (input.stock !== undefined) {
+    record.stock = input.stock;
   }
 
   if (reReview) {

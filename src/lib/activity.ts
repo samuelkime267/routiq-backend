@@ -4,6 +4,9 @@ import ActivityEvent, {
   type ActivitySubjectType,
   type ActivityType,
 } from "@/models/activityEvent.model";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("activity");
 
 export interface ActivityActor {
   id?: unknown;
@@ -59,7 +62,7 @@ export async function recordActivity(input: ActivityInput): Promise<void> {
         : {}),
     });
   } catch (error) {
-    console.error("[activity] failed to record event", error);
+    log.error("Failed to record activity event", { err: error });
   }
 }
 

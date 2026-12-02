@@ -17,6 +17,9 @@ import {
 } from "./status";
 import { nextOrderStatusFromShipment } from "@/services/orders/status";
 import { scheduleEscrowRelease } from "@/services/escrow/release";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("shipments");
 
 export interface ShipmentEventLike {
   key: string;
@@ -411,7 +414,10 @@ export async function syncShipmentFromProvider(
     try {
       await shipment.save();
     } catch (saveError) {
-      console.error("[shipments] failed to persist sync error", saveError);
+      log.error("Failed to persist the shipment sync error", {
+        err: saveError,
+        shipmentId: String(shipment._id),
+      });
     }
 
     throw error;

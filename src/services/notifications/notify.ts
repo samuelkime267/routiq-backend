@@ -2,6 +2,9 @@ import mongoose, { type Types } from "mongoose";
 import Notification, {
   type NotificationType,
 } from "@/models/notification.model";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("notifications");
 
 export interface VendorNotificationInput {
   recipient: Types.ObjectId | string;
@@ -44,6 +47,6 @@ export async function notifyVendor(
   try {
     await Notification.create(buildVendorNotification(input));
   } catch (error) {
-    console.error("[notifications] failed to create notification", error);
+    log.error("Failed to create notification", { err: error });
   }
 }

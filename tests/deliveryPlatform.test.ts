@@ -61,14 +61,14 @@ describe("platform delivery fallback", () => {
     expect(option.estimatedDeliveryText).toBe("3 business days");
   });
 
-  it("offers free delivery above the configured threshold", () => {
+  it("never charges less than one naira even when the configured rate is zero", () => {
     const option = buildPlatformDeliveryOption(
-      settings({ defaultDeliveryFee: 2000, freeShippingThreshold: 50000 }),
-      53000,
+      settings({ defaultDeliveryFee: 0 }),
+      100000,
     );
 
-    expect(option.fee).toBe(0);
-    expect(option.note).toContain("Free delivery");
+    expect(option.fee).toBe(1);
+    expect(option.note).toBeNull();
   });
 
   it("never rounds the estimate below one business day", () => {

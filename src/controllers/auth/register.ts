@@ -4,7 +4,11 @@ import User from "@/models/user.model";
 import { CustomError } from "@/types";
 import { generateJwtToken, refreshTokenCookieOptions } from "@/utils";
 import { actorFromUser, recordActivity } from "@/lib/activity";
+import { issueEmailVerificationOtp } from "@/services/auth";
 import bcrypt from "bcryptjs";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("auth");
 
 export const register = async (
   req: Request,
@@ -47,6 +51,21 @@ export const register = async (
 
     const token = generateJwtToken(user._id);
 
+    // The first code goes out with the account so the user never has to ask for
+    // it. A mail outage must not fail registration: the resend endpoint can
+    // issue a fresh code later.
+    let verificationEmailSent = false;
+
+    try {
+      await issueEmailVerificationOtp(user, { enforceCooldown: false });
+      verificationEmailSent = true;
+    } catch (mailError) {
+      log.warn("Could not send the first verification code", {
+        userId: user._id.toString(),
+        err: mailError,
+      });
+    }
+
     if (user.role === "vendor") {
       await recordActivity({
         type: "vendor_registered",
@@ -64,7 +83,7 @@ export const register = async (
       .json({
         message: "User created successfully",
         success: true,
-        data: { user, token },
+        data: { user, token, verificationEmailSent },
       });
   } catch (error) {
     next(error);

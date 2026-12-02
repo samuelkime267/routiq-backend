@@ -3,7 +3,7 @@ import { connectDb } from "./config/db";
 import authRouter from "./routes/auth.route";
 import { errorMiddleware } from "./middleware/error.middleware";
 import cookieParser from "cookie-parser";
-import { FRONTEND_URL, PORT } from "./config/env";
+import { FRONTEND_URL, NODE_ENV, PORT } from "./config/env";
 import usersRouter from "./routes/user.route";
 import transactionRouter from "./routes/transaction.route";
 import escrowRouter from "./routes/escrow.route";
@@ -36,11 +36,15 @@ import checkoutRouter from "./routes/checkout.route";
 import paymentRouter from "./routes/payment.route";
 import internalRouter from "./routes/internal.route";
 import { initializeAdminRoles } from "@/services/adminRoles";
-import morgan from "morgan";
+import { requestLogger } from "@/middleware/requestLogger.middleware";
+import { logger } from "@/lib/logger";
 const app = express();
 
-const logger = morgan("dev");
-app.use(logger);
+// Access logging runs first so every request gets an id and a log line, even
+// when CORS or the JSON body parser rejects it before it reaches a route.
+app.use(requestLogger);
+
+const log = logger.child({ scope: "server" });
 
 const allowedOrigins = [
   "http://localhost:3000",
@@ -61,6 +65,7 @@ app.use(
       callback(null, false);
     },
     credentials: true,
+    exposedHeaders: ["X-Request-Id"],
   }),
 );
 app.use(passport.initialize());
@@ -112,9 +117,20 @@ connectDb(() => {
   // synchronous permission guards recognise them.
   initializeAdminRoles().finally(() => {
     app.listen(PORT, "0.0.0.0", () => {
-      console.log(`Server running on port ${PORT}`);
-      console.log(`http://localhost:${PORT}`);
-      console.log(`BASE URL: http://localhost:${PORT}/api/v1`);
+      log.info("Server listening", {
+        port: PORT,
+        env: NODE_ENV,
+        baseUrl: `http://localhost:${PORT}/api/v1`,
+      });
     });
   });
+});
+
+process.on("unhandledRejection", (reason) => {
+  logger.error("Unhandled promise rejection", { err: reason });
+});
+
+process.on("uncaughtException", (error) => {
+  logger.error("Uncaught exception", { err: error });
+  process.exit(1);
 });

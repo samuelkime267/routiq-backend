@@ -160,12 +160,13 @@ export async function processPaystackWebhook(
     };
   }
 
-  const amount = Math.round(Number(data.amount ?? 0) / 100);
+  const amountKobo = Math.round(Number(data.amount ?? 0));
+  const expectedKobo = Math.round(intent.total * 100);
   const successful = event === "charge.success" && status === "success";
 
-  if (successful && amount !== intent.total) {
+  if (successful && amountKobo !== expectedKobo) {
     ledger.status = "ignored";
-    ledger.error = `Amount mismatch: expected ${intent.total}, received ${amount}.`;
+    ledger.error = `Amount mismatch: expected ${expectedKobo} kobo, received ${amountKobo} kobo.`;
     ledger.processedAt = new Date();
     await ledger.save();
 

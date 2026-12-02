@@ -40,7 +40,6 @@ const shippingSchema = z
   .object({
     provider: z.literal("shipbubble").optional(),
     defaultDeliveryFee: z.number().min(0).optional(),
-    freeShippingThreshold: z.number().min(0).nullable().optional(),
     estimatedDeliveryDays: z.number().int().min(1).max(30).optional(),
   })
   .strict();

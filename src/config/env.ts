@@ -4,6 +4,39 @@ dotenv.config();
 
 export const PORT = Number(process.env.PORT) || 2607;
 export const NODE_ENV = process.env.NODE_ENV || "development";
+
+/**
+ * Logging. Console output is always on; file logging appends one JSON line per
+ * entry to daily files under `LOG_DIR` and keeps `LOG_RETENTION_DAYS` of
+ * history. Tests default to console-only so they never write into the repo.
+ */
+export const LOG_LEVEL = (
+  process.env.LOG_LEVEL ||
+  (NODE_ENV === "production" ? "info" : "debug")
+).toLowerCase();
+export const LOG_TO_FILE =
+  (process.env.LOG_TO_FILE || (process.env.VITEST ? "false" : "true"))
+    .toLowerCase() === "true";
+export const LOG_DIR = process.env.LOG_DIR || "logs";
+export const LOG_RETENTION_DAYS = Math.max(
+  1,
+  Number(process.env.LOG_RETENTION_DAYS || 14) || 14,
+);
+/** Requests slower than this are flagged with `slow: true` and logged as warnings. */
+export const LOG_SLOW_REQUEST_MS = Math.max(
+  0,
+  Number(process.env.LOG_SLOW_REQUEST_MS || 2000) || 2000,
+);
+/**
+ * Request bodies carry names, addresses and contact details. They are logged in
+ * development for debugging and omitted in production unless explicitly enabled.
+ */
+export const LOG_REQUEST_BODY =
+  (
+    process.env.LOG_REQUEST_BODY ||
+    (NODE_ENV === "production" ? "false" : "true")
+  ).toLowerCase() === "true";
+
 export const MONGO_URL = process.env.MONGO_URL || "";
 export const JWT_SECRET = process.env.JWT_SECRET || "overlysecretsomething";
 export const JWT_ACCESS_EXPIRES_IN = (process.env.JWT_ACCESS_EXPIRES_IN ||

@@ -10,6 +10,9 @@ import {
 } from "@/config/env";
 import { createError } from "@/utils";
 import nodemailer, { type Transporter } from "nodemailer";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("mail");
 
 export type MailMessage = {
   to: string;
@@ -80,7 +83,7 @@ export const sendMail = async ({ to, subject, html, text }: MailMessage) => {
       text,
     });
   } catch (error) {
-    console.error("[mail] Failed to send email", { to, subject, error });
+    log.error("Failed to send email", { to, subject, err: error });
 
     throw createError(
       "We couldn't send that email right now. Please try again shortly.",

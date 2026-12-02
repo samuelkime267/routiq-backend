@@ -1,6 +1,9 @@
 import mongoose, { type Types } from "mongoose";
 import type { StoreStatus } from "@/models/store.model";
 import type { StoreReviewAction } from "@/models/storeReview.model";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("store-history");
 
 interface StoreHistoryInput {
   store: Types.ObjectId | string;
@@ -42,6 +45,6 @@ export async function recordStoreHistory(input: StoreHistoryInput) {
       metadata: input.metadata ?? {},
     });
   } catch (error) {
-    console.error("[store-history] failed to record review", error);
+    log.error("Failed to record store review history", { err: error });
   }
 }

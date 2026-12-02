@@ -6,6 +6,9 @@ import {
   PAYSTACK_WEBHOOK_SECRET,
 } from "@/config/env";
 import { createError } from "@/utils";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("paystack");
 
 type FetchLike = typeof fetch;
 
@@ -49,8 +52,10 @@ export type PaystackVerificationStatus =
 export interface PaystackVerificationResult {
   status: PaystackVerificationStatus;
   reference: string;
-  /** Whole Naira. */
+  /** Whole Naira, rounded for display. */
   amount: number;
+  /** Exact amount in kobo, as reported by Paystack. */
+  amountKobo: number;
   channel: string | null;
   currency: string | null;
   transactionId: string | null;
@@ -93,9 +98,9 @@ async function paystackRequest<T>(
       signal: AbortSignal.timeout(20_000),
     });
   } catch (error) {
-    console.error("[paystack] request failed", {
+    log.error("Paystack request failed", {
       path,
-      message: error instanceof Error ? error.message : String(error),
+      err: error,
     });
 
     throw createError(
@@ -223,11 +228,13 @@ export async function verifyPaystackTransaction(
   }
 
   const paidAt = data.paid_at ? new Date(data.paid_at) : null;
+  const amountKobo = Math.round(Number(data.amount ?? 0));
 
   return {
     status: mapPaystackStatus(data.status),
     reference: data.reference,
-    amount: Math.round(Number(data.amount ?? 0) / 100),
+    amount: Math.round(amountKobo / 100),
+    amountKobo,
     channel: data.channel ?? null,
     currency: data.currency ?? null,
     transactionId:

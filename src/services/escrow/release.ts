@@ -7,6 +7,9 @@ import Order from "@/models/order.model";
 import { recordAudit, type AuditActor, type AuditRequestMeta } from "@/lib/audit";
 import { notifyVendor } from "@/services/notifications/notify";
 import { createError } from "@/utils";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("escrow");
 
 /**
  * Customers get two days after delivery to inspect the goods and open a
@@ -369,7 +372,7 @@ export async function maybeSweepEscrowReleases(
   try {
     return await sweepEscrowReleases({ now });
   } catch (error) {
-    console.error("[escrow] release sweep failed", error);
+    log.error("Escrow release sweep failed", { err: error });
     return null;
   }
 }

@@ -126,28 +126,28 @@ export async function applyPaymentSuccess(
   let applied = false;
 
   for (const payment of payments) {
-    if (payment.status === "successful") {
-      if (payment.order) {
-        const order = await Order.findById(payment.order).select("orderNumber");
-        if (order) orderNumbers.push(order.orderNumber);
+    // A replay must also repair an order that missed the first write. Payments
+    // already marked successful still pass through `markOrderPaid` and the
+    // escrow upsert, both of which are idempotent, so a charge can never leave
+    // its order stuck on "pending".
+    const wasSuccessful = payment.status === "successful";
+
+    if (!wasSuccessful) {
+      payment.status = "successful";
+      payment.paidAt = paidAt;
+      payment.channel = channel;
+      payment.failureReason = null;
+      payment.providerReference = reference ?? payment.providerReference;
+      if (input.transactionId) {
+        payment.providerTransactionId = input.transactionId;
       }
-      continue;
-    }
+      if (input.raw !== undefined) {
+        payment.providerMetadata = input.raw;
+      }
 
-    payment.status = "successful";
-    payment.paidAt = paidAt;
-    payment.channel = channel;
-    payment.failureReason = null;
-    payment.providerReference = reference ?? payment.providerReference;
-    if (input.transactionId) {
-      payment.providerTransactionId = input.transactionId;
+      await payment.save();
+      applied = true;
     }
-    if (input.raw !== undefined) {
-      payment.providerMetadata = input.raw;
-    }
-
-    await payment.save();
-    applied = true;
 
     const order = await markOrderPaid(payment.order, payment, paidAt);
     if (!order) continue;
@@ -173,21 +173,23 @@ export async function applyPaymentSuccess(
       { upsert: true, new: true, setDefaultsOnInsert: true },
     );
 
-    await recordActivity({
-      type: "payment_confirmed",
-      title: "Payment confirmed",
-      description: `${order.orderNumber} was paid via ${payment.provider ?? "the payment provider"}.`,
-      actor: { name: "Payment provider", role: "system" },
-      subject: { type: "order", id: order._id, label: order.orderNumber },
-      href: `/orders/${order.orderNumber}`,
-      metadata: {
-        reference: payment.reference,
-        providerReference: reference,
-        amount: payment.amount,
-        channel,
-        gatewayResponse: input.gatewayResponse ?? null,
-      },
-    });
+    if (!wasSuccessful) {
+      await recordActivity({
+        type: "payment_confirmed",
+        title: "Payment confirmed",
+        description: `${order.orderNumber} was paid via ${payment.provider ?? "the payment provider"}.`,
+        actor: { name: "Payment provider", role: "system" },
+        subject: { type: "order", id: order._id, label: order.orderNumber },
+        href: `/orders/${order.orderNumber}`,
+        metadata: {
+          reference: payment.reference,
+          providerReference: reference,
+          amount: payment.amount,
+          channel,
+          gatewayResponse: input.gatewayResponse ?? null,
+        },
+      });
+    }
   }
 
   if (applied || intent.status !== "paid") {

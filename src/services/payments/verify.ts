@@ -7,6 +7,9 @@ import {
   markCheckoutPaymentFailed,
 } from "./apply";
 import { verifyPaystackTransaction } from "./paystack";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("payments");
 
 export interface VerifyCheckoutPaymentInput {
   masterOrderNumber: string;
@@ -32,16 +35,45 @@ export interface VerifyCheckoutPaymentResult {
 }
 
 /**
+ * The confirmation page can be opened with either the master order number or a
+ * vendor sub-order number (for example from a notification). Resolve both to the
+ * checkout that owns the payment.
+ */
+async function findCheckoutIntent(
+  reference: string,
+  customerId: string,
+) {
+  const direct = await CheckoutIntent.findOne({
+    masterOrderNumber: reference,
+    customer: customerId,
+  });
+
+  if (direct) return direct;
+
+  const order = await Order.findOne({
+    orderNumber: reference,
+    customer: customerId,
+  }).select("masterOrderNumber orderNumber");
+
+  if (!order) return null;
+
+  return CheckoutIntent.findOne({
+    masterOrderNumber: order.masterOrderNumber ?? order.orderNumber,
+    customer: customerId,
+  });
+}
+
+/**
  * Server-to-server verification. The browser only reports that it returned from
  * the checkout page; the amount and status always come from the provider.
  */
 export async function verifyCheckoutPayment(
   input: VerifyCheckoutPaymentInput,
 ): Promise<VerifyCheckoutPaymentResult> {
-  const intent = await CheckoutIntent.findOne({
-    masterOrderNumber: input.masterOrderNumber,
-    customer: input.customerId,
-  });
+  const intent = await findCheckoutIntent(
+    input.masterOrderNumber,
+    input.customerId,
+  );
 
   if (!intent) {
     throw createError("Checkout not found", 404);
@@ -63,6 +95,15 @@ export async function verifyCheckoutPayment(
   };
 
   if (intent.status === "paid") {
+    // Re-apply idempotently so an order that missed the first write (or was
+    // created before the fix) is repaired instead of staying pending forever.
+    await applyPaymentSuccess({
+      masterOrderNumber: intent.masterOrderNumber,
+      providerReference: intent.providerReference,
+      transactionId: intent.providerTransactionId,
+      paidAt: intent.paidAt ?? undefined,
+    });
+
     return {
       masterOrderNumber: intent.masterOrderNumber,
       status: "paid",
@@ -80,13 +121,43 @@ export async function verifyCheckoutPayment(
     );
   }
 
+  log.info("Verifying payment with Paystack", {
+    masterOrderNumber: intent.masterOrderNumber,
+    reference: intent.providerReference,
+    expectedKobo: Math.round(intent.total * 100),
+  });
+
   const verification = await verifyPaystackTransaction(
     intent.providerReference,
     input.fetchImpl,
   );
 
+  log.info("Paystack verification result", {
+    masterOrderNumber: intent.masterOrderNumber,
+    reference: verification.reference,
+    status: verification.status,
+    amountKobo: verification.amountKobo,
+    currency: verification.currency,
+    transactionId: verification.transactionId,
+  });
+
   if (verification.status === "success") {
-    if (verification.amount !== intent.total) {
+    // Compare the exact kobo amounts: Paystack reports kobo, while the intent
+    // stores Naira, and rounding each side separately caused false mismatches.
+    const expectedKobo = Math.round(intent.total * 100);
+
+    if (
+      verification.amountKobo !== expectedKobo ||
+      (verification.currency && verification.currency !== "NGN")
+    ) {
+      log.error("Paystack amount or currency mismatch", {
+        masterOrderNumber: intent.masterOrderNumber,
+        expectedKobo,
+        receivedKobo: verification.amountKobo,
+        expectedCurrency: "NGN",
+        receivedCurrency: verification.currency,
+      });
+
       throw createError(
         "The payment amount did not match the checkout total. Contact support before retrying.",
         409,
@@ -135,18 +206,38 @@ export async function verifyCheckoutPayment(
     };
   }
 
-  const pendingPayments = await Payment.countDocuments({
+  // The provider has not settled yet. If the webhook already marked the payment
+  // successful, reconcile the intent and orders instead of leaving them pending.
+  const successfulPayments = await Payment.countDocuments({
     _id: { $in: intent.payments ?? [] },
     status: "successful",
   });
 
+  if (successfulPayments > 0) {
+    await applyPaymentSuccess({
+      masterOrderNumber: intent.masterOrderNumber,
+      providerReference: intent.providerReference,
+      transactionId: verification.transactionId,
+      channel: verification.channel,
+      paidAt: verification.paidAt ?? input.now ?? new Date(),
+      gatewayResponse: verification.gatewayResponse,
+      raw: verification.raw,
+    });
+
+    return {
+      masterOrderNumber: intent.masterOrderNumber,
+      status: "paid",
+      message: "Payment confirmed.",
+      paymentReference: intent.providerReference,
+      paidAt: (verification.paidAt ?? new Date()).toISOString(),
+      orders: await loadOrders(),
+    };
+  }
+
   return {
     masterOrderNumber: intent.masterOrderNumber,
-    status: pendingPayments > 0 ? "paid" : "pending",
-    message:
-      pendingPayments > 0
-        ? "Payment confirmed."
-        : "We have not received confirmation from the payment provider yet.",
+    status: "pending",
+    message: "We have not received confirmation from the payment provider yet.",
     paymentReference: intent.providerReference,
     paidAt: null,
     orders: await loadOrders(),

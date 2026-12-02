@@ -6,6 +6,9 @@ import { createHash } from "node:crypto";
 import { isShipbubbleConfigured, verifyShipbubbleSignature } from "./provider";
 import { buildWebhookKey } from "./status";
 import { syncShipmentFromProvider } from "./sync";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("shipbubble");
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -189,7 +192,10 @@ export async function processShipbubbleWebhook(
     if (mongoose.connection.readyState === 1) {
       await ProviderWebhookEvent.deleteOne({ _id: ledger._id }).catch(
         (deleteError) => {
-          console.error("[shipbubble] failed to release webhook ledger", deleteError);
+          log.error("Failed to release the webhook ledger row", {
+            err: deleteError,
+            providerOrderId: ledger.providerOrderId ?? undefined,
+          });
         },
       );
     }

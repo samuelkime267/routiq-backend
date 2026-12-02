@@ -7,3 +7,4 @@ export * from "./hashKey";
 export * from "./createError";
 export * from "./refreshCookie";
 export * from "./adminAccess";
+export * from "./sanitizeHtml";

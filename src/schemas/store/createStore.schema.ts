@@ -2,7 +2,6 @@ import { z } from "zod";
 import {
   BANK_ACCOUNT_REGEX,
   BANK_CODE_REGEX,
-  BVN_REGEX,
   CAC_REGISTRATION_REGEX,
   NIGERIAN_PHONE_REGEX,
   NIGERIAN_STATES,
@@ -75,7 +74,6 @@ const representativeSchema = z
     idType: z.enum(ID_TYPES),
     idNumber: z.string().trim().min(4, "ID number is required").max(50),
     nin: z.string().regex(NIN_REGEX, "NIN must be 11 digits").optional(),
-    bvn: z.string().regex(BVN_REGEX, "BVN must be 11 digits").optional(),
   })
   .superRefine((value, ctx) => {
     const dateOfBirth = new Date(`${value.dateOfBirth}T00:00:00.000Z`);
@@ -96,11 +94,24 @@ const representativeSchema = z
       });
     }
 
-    if (!value.nin && !value.bvn) {
+    // When the ID itself is a NIN the number field already carries it.
+    if (value.idType === "nin") {
+      if (!NIN_REGEX.test(value.idNumber)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["idNumber"],
+          message: "NIN must be 11 digits",
+        });
+      }
+
+      return;
+    }
+
+    if (!value.nin) {
       ctx.addIssue({
         code: "custom",
         path: ["nin"],
-        message: "Provide either a NIN or BVN for KYB verification",
+        message: "Provide your NIN for KYB verification",
       });
     }
   });

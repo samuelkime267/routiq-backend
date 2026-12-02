@@ -21,6 +21,9 @@ import {
   orderGroupKey,
   orderTimelineForContext,
 } from "./query";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("orders");
 
 export interface CustomerOrderListQuery {
   page: number;
@@ -487,7 +490,7 @@ export async function cancelCustomerOrder(
           reason ?? "Customer cancelled before the vendor accepted the order.",
       });
     } catch (error) {
-      console.error("[orders] automatic refund after cancellation failed", error);
+      log.error("Automatic refund after cancellation failed", { err: error });
     }
   }
 

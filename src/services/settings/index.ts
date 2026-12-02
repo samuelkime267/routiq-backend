@@ -3,6 +3,9 @@ import PlatformSetting, {
   PRODUCT_CATEGORY_DEFAULTS,
 } from "@/models/platformSetting.model";
 import type { UpdateSettingsSchemaType } from "@/schemas/settings";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("settings");
 
 export const SETTINGS_KEY = "platform";
 
@@ -32,7 +35,6 @@ export interface PlatformSettingsView {
   shipping: {
     provider: "shipbubble";
     defaultDeliveryFee: number;
-    freeShippingThreshold: number | null;
     estimatedDeliveryDays: number;
   };
   notifications: {
@@ -77,8 +79,7 @@ export const DEFAULT_SETTINGS: Omit<
   },
   shipping: {
     provider: "shipbubble",
-    defaultDeliveryFee: 0,
-    freeShippingThreshold: null,
+    defaultDeliveryFee: 2500,
     estimatedDeliveryDays: 3,
   },
   notifications: {
@@ -202,7 +203,7 @@ export async function safePlatformSettings(): Promise<PlatformSettingsView> {
   try {
     return await getPlatformSettings();
   } catch (error) {
-    console.error("[settings] failed to load platform settings", error);
+    log.error("Failed to load platform settings", { err: error });
     return normaliseSettings(null);
   }
 }

@@ -13,6 +13,7 @@
     "seed:admin": "ts-node -r tsconfig-paths/register src/scripts/seedAdmin.ts",
     "seed:bootstrap": "ts-node -r tsconfig-paths/register src/scripts/bootstrapFresh.ts",
     "seed:dashboard": "ts-node -r tsconfig-paths/register src/scripts/seedDashboard.ts",
+    "simulate:shipbubble": "ts-node -r tsconfig-paths/register src/scripts/simulateShipbubbleWebhook.ts",
     "migrate:username-index": "ts-node -r tsconfig-paths/register src/scripts/migrateUsernameIndex.ts",
     "migrate:product-publication": "ts-node -r tsconfig-paths/register src/scripts/migrateProductPublication.ts",
     "test": "vitest run",

@@ -6,6 +6,9 @@ import {
   SHIPBUBBLE_CONTACT_EMAIL,
 } from "@/config/env";
 import { createError } from "@/utils";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("shipbubble");
 
 export const isShipbubbleConfigured = Boolean(SHIPBUBBLE_API_KEY);
 
@@ -79,9 +82,9 @@ async function shipbubbleRequest<T>(
       },
     });
   } catch (error) {
-    console.error("[shipbubble] request failed", {
+    log.error("Shipbubble request failed", {
       path,
-      message: error instanceof Error ? error.message : String(error),
+      err: error,
     });
 
     throw createError(

@@ -70,12 +70,21 @@ const productSchema = new mongoose.Schema(
     description: {
       type: String,
       default: null,
-      maxlength: 2000,
+      maxlength: 20000,
     },
     /** Whole Naira. */
     price: {
       type: Number,
       required: true,
+      min: 0,
+    },
+    /**
+     * Optional sale price. When set it is what the shopper pays and `price`
+     * is shown struck through. Vendors no longer enter a compare-at price.
+     */
+    discountedPrice: {
+      type: Number,
+      default: null,
       min: 0,
     },
     compareAtPrice: {
@@ -87,6 +96,52 @@ const productSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: 0,
+    },
+    /** Group label for the variants, e.g. "Size", "Colour" or "Storage". */
+    variantName: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: 60,
+    },
+    /** Per-option stock. When present it is the source of truth for stock. */
+    variants: {
+      type: [
+        new mongoose.Schema(
+          {
+            name: { type: String, required: true, trim: true, maxlength: 80 },
+            stock: { type: Number, default: 0, min: 0 },
+            price: { type: Number, default: null, min: 0 },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    /** Short bullet points shown on the product page. */
+    features: {
+      type: [String],
+      default: [],
+    },
+    /** Label/value rows for the specifications table. */
+    specifications: {
+      type: [
+        new mongoose.Schema(
+          {
+            label: { type: String, required: true, trim: true, maxlength: 80 },
+            value: { type: String, required: true, trim: true, maxlength: 200 },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    /** Physical shipping information, in inches and pounds. */
+    shipping: {
+      lengthInches: { type: Number, default: null, min: 0 },
+      widthInches: { type: Number, default: null, min: 0 },
+      heightInches: { type: Number, default: null, min: 0 },
+      weightLbs: { type: Number, default: null, min: 0 },
     },
     images: {
       type: [String],

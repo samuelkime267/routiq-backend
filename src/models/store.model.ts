@@ -82,7 +82,6 @@ const representativeSchema = new mongoose.Schema(
     idType: { type: String, enum: [...ID_TYPES], required: true },
     idNumber: { type: String, required: true, trim: true },
     nin: { type: String, default: null, trim: true },
-    bvn: { type: String, default: null, trim: true },
   },
   { _id: false },
 );

@@ -119,19 +119,36 @@ describe("createStoreSchema", () => {
     expect(fieldErrors(result)).toContain("representative.dateOfBirth");
   });
 
-  it("requires a NIN or BVN for the representative", () => {
+  it("requires a NIN for the representative", () => {
     const result = createStoreSchema.safeParse(
       buildStoreBody({
         representative: {
           ...validStoreBody.representative,
+          idType: "passport",
+          idNumber: "A1234567",
           nin: undefined,
-          bvn: undefined,
         },
       }),
     );
 
     expect(result.success).toBe(false);
     expect(fieldErrors(result)).toContain("representative.nin");
+  });
+
+  it("rejects a NIN that is not 11 digits when the ID type is NIN", () => {
+    const result = createStoreSchema.safeParse(
+      buildStoreBody({
+        representative: {
+          ...validStoreBody.representative,
+          idType: "nin",
+          idNumber: "12345",
+          nin: undefined,
+        },
+      }),
+    );
+
+    expect(result.success).toBe(false);
+    expect(fieldErrors(result)).toContain("representative.idNumber");
   });
 
   it("rejects duplicate operating days", () => {

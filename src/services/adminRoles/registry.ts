@@ -12,6 +12,9 @@ import {
   setRoleDefinitions,
 } from "@/config/permissions";
 import AdminRoleDefinitionModel from "@/models/adminRoleDefinition.model";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("admin-roles");
 
 function toDefinition(document: {
   key: string;
@@ -75,7 +78,7 @@ export async function initializeAdminRoles(): Promise<void> {
     await seedBuiltInAdminRoles();
     await refreshAdminRoleRegistry();
   } catch (error) {
-    console.error("[admin-roles] failed to initialise role registry", error);
+    log.error("Failed to initialise the admin role registry", { err: error });
   }
 }
 

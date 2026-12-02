@@ -4,7 +4,7 @@ vi.mock("@/models/checkoutIntent.model", () => ({
   default: { findOne: vi.fn() },
 }));
 vi.mock("@/models/order.model", () => ({
-  default: { find: vi.fn() },
+  default: { find: vi.fn(), findOne: vi.fn() },
 }));
 vi.mock("@/models/payment.model", () => ({
   default: { countDocuments: vi.fn() },
@@ -62,6 +62,8 @@ describe("verifyCheckoutPayment", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(Order.find).mockReturnValue(leanChain(orders) as never);
+    // The fallback lookup by sub-order number finds nothing by default.
+    vi.mocked(Order.findOne).mockReturnValue({ select: () => null } as never);
     vi.mocked(Payment.countDocuments).mockResolvedValue(0 as never);
     vi.mocked(applyPaymentSuccess).mockResolvedValue({} as never);
     vi.mocked(markCheckoutPaymentFailed).mockResolvedValue({} as never);
@@ -73,6 +75,7 @@ describe("verifyCheckoutPayment", () => {
     vi.mocked(verifyPaystackTransaction).mockResolvedValue({
       status: "success",
       amount: 55000,
+      amountKobo: 5_500_000,
       currency: "NGN",
       transactionId: "tx-1",
       channel: "card",
@@ -115,11 +118,50 @@ describe("verifyCheckoutPayment", () => {
     expect(markCheckoutPaymentFailed).not.toHaveBeenCalled();
   });
 
+  it("verifies a checkout opened with a vendor sub-order number", async () => {
+    const intent = intentDoc();
+    vi.mocked(CheckoutIntent.findOne)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(intent);
+    vi.mocked(Order.findOne).mockReturnValue({
+      select: () => ({
+        orderNumber: "RQ-1",
+        masterOrderNumber: "RQ-M-1",
+      }),
+    } as never);
+    vi.mocked(verifyPaystackTransaction).mockResolvedValue({
+      status: "success",
+      amount: 55000,
+      amountKobo: 5_500_000,
+      currency: "NGN",
+      transactionId: "tx-1",
+      channel: "card",
+      paidAt: new Date("2026-11-14T10:00:00.000Z"),
+      gatewayResponse: "Approved",
+      raw: {},
+    } as never);
+
+    const result = await verifyCheckoutPayment({
+      masterOrderNumber: "RQ-1",
+      customerId: "c1",
+    });
+
+    expect(result.status).toBe("paid");
+    expect(CheckoutIntent.findOne).toHaveBeenLastCalledWith({
+      masterOrderNumber: "RQ-M-1",
+      customer: "c1",
+    });
+    expect(applyPaymentSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ masterOrderNumber: "RQ-M-1" }),
+    );
+  });
+
   it("refuses a success whose amount is not the checkout total", async () => {
     vi.mocked(CheckoutIntent.findOne).mockResolvedValue(intentDoc());
     vi.mocked(verifyPaystackTransaction).mockResolvedValue({
       status: "success",
       amount: 1000,
+      amountKobo: 100_000,
       currency: "NGN",
       transactionId: "tx-1",
       channel: "card",
@@ -144,6 +186,7 @@ describe("verifyCheckoutPayment", () => {
     vi.mocked(verifyPaystackTransaction).mockResolvedValue({
       status: "failed",
       amount: 55000,
+      amountKobo: 5_500_000,
       currency: "NGN",
       transactionId: null,
       channel: "card",
@@ -171,6 +214,7 @@ describe("verifyCheckoutPayment", () => {
     vi.mocked(verifyPaystackTransaction).mockResolvedValue({
       status: "abandoned",
       amount: 0,
+      amountKobo: 0,
       currency: "NGN",
       transactionId: null,
       channel: null,
@@ -196,6 +240,7 @@ describe("verifyCheckoutPayment", () => {
     vi.mocked(verifyPaystackTransaction).mockResolvedValue({
       status: "pending",
       amount: 0,
+      amountKobo: 0,
       currency: "NGN",
       transactionId: null,
       channel: null,
@@ -220,6 +265,7 @@ describe("verifyCheckoutPayment", () => {
     vi.mocked(verifyPaystackTransaction).mockResolvedValue({
       status: "pending",
       amount: 0,
+      amountKobo: 0,
       currency: "NGN",
       transactionId: null,
       channel: null,

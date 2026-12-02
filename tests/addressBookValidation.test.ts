@@ -119,8 +119,8 @@ describe("address validation with Shipbubble", () => {
   });
 
   it("saves the address as unverified when the provider fails", async () => {
-    const consoleError = vi
-      .spyOn(console, "error")
+    const consoleWarn = vi
+      .spyOn(console, "warn")
       .mockImplementation(() => undefined);
     vi.mocked(Address.countDocuments).mockResolvedValue(0);
     vi.mocked(Address.create).mockResolvedValue(addressDoc());
@@ -141,8 +141,8 @@ describe("address validation with Shipbubble", () => {
         }),
       }),
     );
-    expect(consoleError).toHaveBeenCalled();
-    consoleError.mockRestore();
+    expect(consoleWarn).toHaveBeenCalled();
+    consoleWarn.mockRestore();
   });
 
   it("re-validates an edited address before saving", async () => {

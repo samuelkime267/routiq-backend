@@ -1,6 +1,9 @@
 import mongoose from "mongoose";
 import AuditLog from "@/models/auditLog.model";
 import type { AuditEntityType } from "@/models/auditLog.model";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("audit");
 
 export interface AuditActor {
   id?: unknown;
@@ -117,6 +120,6 @@ export async function recordAudit(input: AuditInput): Promise<void> {
       path: input.request?.path ?? null,
     });
   } catch (error) {
-    console.error("[audit] failed to record audit entry", error);
+    log.error("Failed to record audit entry", { err: error });
   }
 }

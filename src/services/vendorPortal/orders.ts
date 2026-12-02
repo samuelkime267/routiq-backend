@@ -22,6 +22,9 @@ import { buildOrderTimeline } from "@/services/orders/timeline";
 import { createOrderShipment } from "@/services/shipments/create";
 import type { VendorOrderListQuery } from "@/schemas/vendorPortal";
 import { assertVendorCanSell } from "./access";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("vendor");
 
 const ORDER_POPULATE = [
   { path: "customer", select: "name email username phone profilePicture status" },
@@ -366,7 +369,7 @@ export async function transitionVendorOrder(
         },
       });
     } catch (error) {
-      console.error("[vendor] automatic refund after rejection failed", error);
+      log.error("Automatic refund after rejection failed", { err: error });
 
       await recordActivity({
         type: "order_updated",

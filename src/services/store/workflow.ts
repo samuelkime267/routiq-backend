@@ -127,8 +127,14 @@ export function getStoreApprovalReadiness(
     }
   }
 
-  if (!store.representative?.nin && !store.representative?.bvn) {
-    missing.push("Representative NIN or BVN");
+  const representativeNin =
+    store.representative?.nin ??
+    (store.representative?.idType === "nin"
+      ? store.representative?.idNumber
+      : null);
+
+  if (!representativeNin) {
+    missing.push("Representative NIN");
   }
   if (!store.settlementAccount?.accountNumber) {
     missing.push("Settlement bank account");

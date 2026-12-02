@@ -8,6 +8,9 @@ import {
   safePlatformSettings,
   type PlatformSettingsView,
 } from "@/services/settings";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("delivery");
 
 /**
  * Delivery quoting for checkout.
@@ -107,30 +110,24 @@ export function estimatedDeliveryAt(
 
 export function buildPlatformDeliveryOption(
   settings: PlatformSettingsView,
-  subtotal: number,
+  _subtotal: number,
 ): DeliveryOption {
-  const threshold = settings.shipping.freeShippingThreshold;
-  const free =
-    threshold !== null && threshold > 0 && subtotal >= threshold;
   const days = Math.max(1, Math.round(settings.shipping.estimatedDeliveryDays));
-  const fee = free ? 0 : Math.max(0, Math.round(settings.shipping.defaultDeliveryFee));
+  // Delivery is never free: the fallback rate is clamped to at least ₦1 so a
+  // misconfigured setting cannot silently zero out shipping revenue.
+  const fee = Math.max(1, Math.round(settings.shipping.defaultDeliveryFee));
 
   return {
     id: "platform:standard",
     courier: "Routiq delivery",
-    service: fee === 0 ? "Standard delivery" : "Standard delivery",
+    service: "Standard delivery",
     fee,
     currency: "NGN",
     provider: "platform",
     estimatedDaysMin: days,
     estimatedDaysMax: days,
     estimatedDeliveryText: `${days} ${days === 1 ? "business day" : "business days"}`,
-    note:
-      fee === 0
-        ? free && threshold !== null
-          ? `Free delivery on orders from ₦${threshold.toLocaleString("en-NG")}`
-          : "Delivery included at the platform's configured rate"
-        : null,
+    note: null,
   };
 }
 
@@ -234,9 +231,9 @@ async function liveQuote(
       message: null,
     };
   } catch (error) {
-    console.error("[delivery] Shipbubble quote failed", {
+    log.error("Shipbubble quote failed", {
       store: String(store._id),
-      message: error instanceof Error ? error.message : String(error),
+      err: error,
     });
 
     return unavailable(
@@ -293,8 +290,8 @@ export async function quoteStoreDelivery(
       return live;
     }
 
-    console.warn(
-      "[delivery] Shipbubble could not quote; falling back to the platform delivery rate (development only).",
+    log.warn(
+      "Shipbubble could not quote; falling back to the platform delivery rate (development only)",
       { store: String(store._id), reason: live.message },
     );
 

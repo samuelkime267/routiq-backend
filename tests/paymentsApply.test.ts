@@ -179,7 +179,56 @@ describe("applyPaymentSuccess", () => {
     });
     expect(payment.save).not.toHaveBeenCalled();
     expect(order.save).not.toHaveBeenCalled();
-    expect(Escrow.findOneAndUpdate).not.toHaveBeenCalled();
+    // The escrow upsert still runs as a repair path: `$setOnInsert` makes it a
+    // no-op when the hold already exists, and heals a hold that never landed.
+    expect(Escrow.findOneAndUpdate).toHaveBeenCalledWith(
+      { order: "o1" },
+      { $setOnInsert: expect.objectContaining({ status: "held" }) },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+    expect(recordActivity).not.toHaveBeenCalled();
+    expect(intent.save).not.toHaveBeenCalled();
+  });
+
+  it("repairs an order left pending after a charge was already recorded as successful", async () => {
+    // Regression: Paystack charged the customer and the payment was stored as
+    // successful, but the order write failed, leaving the order on "pending".
+    // A later verification replay must fix the order without double-counting.
+    const intent = intentDoc({ status: "paid" });
+    const payment = paymentDoc({ status: "successful" });
+    const order = orderDoc({ paymentStatus: "pending" });
+
+    vi.mocked(CheckoutIntent.findOne).mockResolvedValue(intent);
+    vi.mocked(Payment.find).mockResolvedValue([payment] as never);
+    orderLookup({ o1: order });
+
+    const result = await applyPaymentSuccess({
+      masterOrderNumber: "RQ-M-1",
+      providerReference: "PROVIDER-REF",
+    });
+
+    expect(result).toMatchObject({
+      applied: false,
+      alreadyPaid: true,
+      paymentStatus: "paid",
+      orderNumbers: ["RQ-1"],
+    });
+    expect(payment.save).not.toHaveBeenCalled();
+    expect(order.paymentStatus).toBe("paid");
+    expect(order.save).toHaveBeenCalled();
+    expect(Escrow.findOneAndUpdate).toHaveBeenCalledWith(
+      { order: "o1" },
+      {
+        $setOnInsert: expect.objectContaining({
+          payment: "pay1",
+          amountHeld: 50875,
+          status: "held",
+        }),
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+    // The activity feed already has the original confirmation.
+    expect(recordActivity).not.toHaveBeenCalled();
     expect(intent.save).not.toHaveBeenCalled();
   });
 

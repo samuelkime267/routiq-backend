@@ -10,6 +10,9 @@ import {
   validateShipbubbleAddress,
 } from "@/services/shipments/provider";
 import { createError } from "@/utils";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("addresses");
 
 /**
  * Saved customer delivery addresses.
@@ -105,9 +108,7 @@ async function validateAddress(fields: AddressFields) {
       validatedAt: new Date(),
     };
   } catch (error) {
-    console.error("[addresses] Shipbubble validation failed", {
-      message: error instanceof Error ? error.message : String(error),
-    });
+    log.warn("Shipbubble address validation failed", { err: error });
 
     return {
       provider: "shipbubble",

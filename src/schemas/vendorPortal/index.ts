@@ -88,31 +88,104 @@ const stock = z.coerce
 
 const images = z
   .array(z.string().trim().url("Enter a valid image URL"))
-  .max(8, "Add at most 8 images")
-  .default([]);
+  .min(1, "Add at least one image")
+  .max(8, "Add at most 8 images");
 
-/**
- * Vendors submit catalogue content only. Moderation (`status`), placement
- * (`featured`) and review metadata are intentionally absent: the API owns them.
- */
-export const createVendorProductSchema = z
+const dimension = z.coerce
+  .number()
+  .min(0, "Measurements cannot be negative")
+  .max(10_000, "Measurement is too large")
+  .optional();
+
+const variantSchema = z
+  .object({
+    name: z.string().trim().min(1, "Name the variant").max(80),
+    stock: z.coerce
+      .number()
+      .int("Variant stock must be a whole number")
+      .min(0, "Variant stock cannot be negative")
+      .max(1_000_000, "Variant stock is too large"),
+    price: money.optional(),
+  })
+  .strict();
+
+const specificationSchema = z
+  .object({
+    label: z.string().trim().min(1, "Add a spec label").max(80),
+    value: z.string().trim().min(1, "Add a spec value").max(200),
+  })
+  .strict();
+
+const shippingSchema = z
+  .object({
+    lengthInches: dimension,
+    widthInches: dimension,
+    heightInches: dimension,
+    weightLbs: dimension,
+  })
+  .strict();
+
+const vendorProductObject = z
   .object({
     name: z.string().trim().min(2, "Product name is required").max(140),
     category: z.enum(PRODUCT_CATEGORIES, {
       error: "Select a category from the list",
     }),
-    description: z.string().trim().max(2000).optional(),
+    description: z.string().trim().max(20000).optional(),
     price: money,
-    compareAtPrice: money.optional(),
-    stock: stock.default(0),
+    /** Sale price. Must be lower than `price` when supplied. */
+    discountedPrice: money.nullable().optional(),
+    /** Ignored when variants are supplied; the variant stock is summed. */
+    stock: stock.optional(),
+    variantName: z.string().trim().max(60).optional(),
+    variants: z.array(variantSchema).max(100).optional(),
+    features: z
+      .array(z.string().trim().min(1).max(200))
+      .max(20, "Add at most 20 features")
+      .optional(),
+    specifications: z
+      .array(specificationSchema)
+      .max(30, "Add at most 30 specifications")
+      .optional(),
+    shipping: shippingSchema.optional(),
     sku: z.string().trim().max(64).optional(),
     images,
+    /** "Add product" submits for moderation; "Save to draft" leaves it draft. */
+    submitForReview: z.boolean().optional(),
   })
   .strict();
 
-export const updateVendorProductSchema = createVendorProductSchema
+const discountedPriceIsLower = (
+  value: { price?: number; discountedPrice?: number | null },
+  ctx: z.RefinementCtx,
+) => {
+  if (
+    value.discountedPrice !== undefined &&
+    value.discountedPrice !== null &&
+    value.price !== undefined &&
+    value.discountedPrice >= value.price
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["discountedPrice"],
+      message: "The discounted price must be lower than the price.",
+    });
+  }
+};
+
+/**
+ * Vendors submit catalogue content only. Moderation (`status`), placement
+ * (`featured`) and review metadata are intentionally absent: the API owns them.
+ */
+export const createVendorProductSchema = vendorProductObject
+  // A product without variants starts with no stock rather than an undefined
+  // level; the service still prefers the summed variant stock when present.
+  .extend({ stock: stock.default(0) })
+  .superRefine(discountedPriceIsLower);
+
+export const updateVendorProductSchema = vendorProductObject
   .partial()
-  .strict();
+  .superRefine(discountedPriceIsLower);
 
 export const updateVendorStockSchema = z
   .object({
