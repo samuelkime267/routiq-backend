@@ -5,6 +5,7 @@ import Dispute, {
   normalizeDisputeStatus,
   RESOLVED_DISPUTE_STATUSES,
   UNRESOLVED_DISPUTE_STATUSES,
+  type DisputeStatus,
   type DisputeType,
 } from "@/models/dispute.model";
 import Order, { type OrderDocument } from "@/models/order.model";
@@ -21,7 +22,7 @@ const DISPUTABLE_ORDER_STATUSES = ["shipped", "delivered"] as const;
 
 const UNRESOLVED_VARIANTS = UNRESOLVED_DISPUTE_STATUSES.flatMap((status) =>
   disputeStatusVariants(status),
-);
+) as DisputeStatus[];
 
 const RESOLVED_VARIANTS = RESOLVED_DISPUTE_STATUSES.flatMap((status) =>
   disputeStatusVariants(status),

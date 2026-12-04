@@ -6,6 +6,10 @@ import { createError, generateOtp } from "@/utils";
 /** Seconds a caller must wait before requesting another OTP. */
 export const OTP_RESEND_COOLDOWN_SECONDS = 60;
 
+/** Wrong codes allowed before verification is temporarily locked. */
+export const MAX_OTP_VERIFY_ATTEMPTS = 5;
+export const OTP_VERIFY_LOCKOUT_MS = 15 * 60 * 1000;
+
 interface IssueOtpOptions {
   /** When true (default), reject a resend inside the cooldown window. */
   enforceCooldown?: boolean;
@@ -27,6 +31,20 @@ export async function issueEmailVerificationOtp(
   }
 
   const now = new Date();
+
+  if (user.otpLockedUntil && user.otpLockedUntil > now) {
+    const retryAfterSeconds = Math.max(
+      1,
+      Math.ceil((user.otpLockedUntil.getTime() - now.getTime()) / 1000),
+    );
+
+    throw createError(
+      "Too many incorrect codes. Please try again later.",
+      429,
+      { retryAfterSeconds },
+    );
+  }
+
   const cooldownFloor = new Date(
     now.getTime() - OTP_RESEND_COOLDOWN_SECONDS * 1000,
   );

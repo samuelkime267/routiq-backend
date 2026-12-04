@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import type { ApproveStoreSchemaType } from "@/schemas/store";
 import { runAdminStoreAction } from "@/services/store/adminAction";
+import { canRevealStorePii, maskStorePii } from "@/services/store/pii";
 import { createError } from "@/utils";
 
 export const approveStore = async (
@@ -24,7 +25,7 @@ export const approveStore = async (
     res.status(200).json({
       message: "Store approved successfully",
       success: true,
-      data: { store },
+      data: { store: canRevealStorePii(req.user) ? store : maskStorePii(store) },
     });
   } catch (error) {
     next(error);

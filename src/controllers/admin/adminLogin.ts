@@ -10,6 +10,18 @@ import {
   syncAdminStatusFields,
 } from "@/utils/adminAccess";
 import { generateJwtToken, refreshTokenCookieOptions } from "@/utils";
+import {
+  assertLoginNotLocked,
+  clearFailedLogins,
+  registerFailedLogin,
+} from "@/services/auth/loginLockout";
+
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(
+  "routiq-invalid-admin-placeholder",
+  10,
+);
+
+const INVALID_CREDENTIALS = "Invalid email or password";
 
 export const adminLogin = async (
   req: Request,
@@ -22,27 +34,37 @@ export const adminLogin = async (
       email: email.toLowerCase(),
     }).select("+password");
 
-    if (!user || user.role !== "admin" || !user.adminRole) {
-      throw createError("Invalid email or password", 401);
+    const canUsePassword =
+      Boolean(user?.password) && user?.authProvider === "local";
+    const passwordHash = canUsePassword
+      ? (user!.password as string)
+      : DUMMY_PASSWORD_HASH;
+    const passwordMatches = await bcrypt.compare(password, passwordHash);
+
+    if (!user) {
+      throw createError(INVALID_CREDENTIALS, 401);
     }
 
-    if (!user.password || user.authProvider !== "local") {
-      if (user.adminStatus === "INVITED") {
-        throw createError(
-          "Your admin invitation has not been accepted yet. Use the invitation link to set a password.",
-          403,
-        );
-      }
-
+    // An invited administrator has no password yet; the invitation link is the
+    // only way in. This is actionable and cannot be used to probe for ordinary
+    // accounts.
+    if (user.adminStatus === "INVITED" && !canUsePassword) {
       throw createError(
-        `Admin sign-in is not available for ${user.authProvider} accounts`,
-        400,
+        "Your admin invitation has not been accepted yet. Use the invitation link to set a password.",
+        403,
       );
     }
 
-    const passwordMatches = await bcrypt.compare(password, user.password);
-    if (!passwordMatches) {
-      throw createError("Invalid email or password", 401);
+    assertLoginNotLocked(user);
+
+    if (!canUsePassword || !passwordMatches) {
+      await registerFailedLogin(user);
+      throw createError(INVALID_CREDENTIALS, 401);
+    }
+
+    // The password is proven before any role-specific error is returned.
+    if (user.role !== "admin" || !user.adminRole) {
+      throw createError(INVALID_CREDENTIALS, 401);
     }
 
     assertAdminLoginAllowed(user);
@@ -53,6 +75,7 @@ export const adminLogin = async (
       Object.assign(user, syncAdminStatusFields("ACTIVE"));
     }
 
+    await clearFailedLogins(user);
     user.lastLoginAt = new Date();
     await user.save();
 
@@ -67,7 +90,11 @@ export const adminLogin = async (
       request: requestMetadata(req),
     });
 
-    const token = generateJwtToken(user._id);
+    const token = generateJwtToken(
+      user._id,
+      false,
+      Number(user.tokenVersion) || 0,
+    );
 
     res
       .cookie("refreshToken", token.refreshToken, refreshTokenCookieOptions)
@@ -77,7 +104,7 @@ export const adminLogin = async (
         success: true,
         data: {
           user,
-          token,
+          token: { accessToken: token.accessToken },
           permissions: permissionsForAdmin(user),
         },
       });

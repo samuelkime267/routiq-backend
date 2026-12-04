@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import { JWT_SECRET } from "@/config/env";
 import User from "@/models/user.model";
 import { createError } from "@/utils";
+import { JWT_ALGORITHM } from "@/utils/generateJwtToken";
 
 /**
  * Attaches the current user when a valid access token is supplied, but lets
@@ -33,7 +34,9 @@ export const optionalAuth = async (
     const token = header.split(" ")[1];
     if (!token) throw createError("User not authenticated", 401);
 
-    const decodedData = jwt.verify(token, JWT_SECRET);
+    const decodedData = jwt.verify(token, JWT_SECRET, {
+      algorithms: [JWT_ALGORITHM],
+    });
     if (
       typeof decodedData === "string" ||
       decodedData.type !== "access" ||
@@ -44,6 +47,12 @@ export const optionalAuth = async (
 
     const user = await User.findById(decodedData.id);
     if (!user) throw createError("User not authenticated", 401);
+
+    // A token minted before a password reset, role change or suspension must
+    // not keep working just because it has not expired.
+    if ((Number(decodedData.ver) || 0) !== (Number(user.tokenVersion) || 0)) {
+      throw createError("User not authenticated", 401);
+    }
 
     if (user.status && user.status !== "active") {
       throw createError("Account is not active", 403);

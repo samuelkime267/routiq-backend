@@ -26,7 +26,7 @@
 
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
-import { ADMIN_URL, MONGO_URL } from "@/config/env";
+import { ADMIN_URL, MONGO_URL, NODE_ENV } from "@/config/env";
 import { permissionsForAdmin } from "@/config/permissions";
 import { sendMail } from "@/lib/mail/mailer";
 import { adminInvitationTemplate } from "@/lib/mail/template";
@@ -194,6 +194,14 @@ async function inviteAdmin() {
 }
 
 async function run() {
+  // This script prints a test customer password and creates a Super Admin. It is
+  // a development tool, so production requires an explicit opt-in.
+  if (NODE_ENV === "production" && process.env.BOOTSTRAP_ALLOW_PRODUCTION !== "true") {
+    throw new Error(
+      "Refusing to run the bootstrap script in production. Set BOOTSTRAP_ALLOW_PRODUCTION=true to override.",
+    );
+  }
+
   if (!MONGO_URL) throw new Error("MONGO_URL is not configured");
 
   await mongoose.connect(MONGO_URL);

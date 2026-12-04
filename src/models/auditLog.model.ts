@@ -44,6 +44,8 @@ export const AUDIT_ACTIONS = [
   "user.role_changed",
   "vendor.status_changed",
   "vendor.note_added",
+  "store.updated",
+  "store.pii_viewed",
   "store.approved",
   "store.rejected",
   "store.information_requested",

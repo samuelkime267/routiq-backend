@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import AuditLog from "@/models/auditLog.model";
 import type { AuditEntityType } from "@/models/auditLog.model";
+import { asObjectId } from "@/utils/mongoId";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger("audit");
@@ -71,14 +72,11 @@ export function requestMetadata(req: {
   socket?: { remoteAddress?: string };
 }): AuditRequestMeta {
   const headers = (req.headers ?? {}) as Record<string, string | string[] | undefined>;
-  const forwarded = firstHeader(headers["x-forwarded-for"]);
 
   return {
-    ipAddress:
-      forwarded?.split(",")[0]?.trim() ||
-      req.ip ||
-      req.socket?.remoteAddress ||
-      null,
+    // `req.ip` already honours the configured `trust proxy` setting. Reading
+    // X-Forwarded-For directly would let a caller spoof the recorded address.
+    ipAddress: req.ip || req.socket?.remoteAddress || null,
     userAgent: firstHeader(headers["user-agent"]),
     method: req.method ?? null,
     path: req.originalUrl ?? req.path ?? null,
@@ -102,7 +100,7 @@ export async function recordAudit(input: AuditInput): Promise<void> {
 
   try {
     await AuditLog.create({
-      actor: input.actor?.id ?? null,
+      actor: asObjectId(input.actor?.id),
       actorName: input.actor?.name ?? "System",
       actorEmail: input.actor?.email ?? null,
       actorRole: input.actor?.role ?? "system",

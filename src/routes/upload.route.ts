@@ -1,7 +1,14 @@
 import { Router } from "express";
 import { uploadFile } from "@/controllers/upload";
-import { authorizeRoles, isAuthenticated } from "@/middleware";
-import { upload } from "@/middleware/upload.middleware";
+import {
+  authorizeRoles,
+  isAuthenticated,
+  uploadRateLimiter,
+} from "@/middleware";
+import {
+  upload,
+  verifyUploadSignature,
+} from "@/middleware/upload.middleware";
 import { uploadFileValidator } from "@/validators/upload.validator";
 
 const uploadRouter = Router();
@@ -9,8 +16,10 @@ const uploadRouter = Router();
 uploadRouter.post(
   "/",
   isAuthenticated,
+  uploadRateLimiter,
   authorizeRoles("vendor", "admin"),
   upload,
+  verifyUploadSignature,
   uploadFileValidator,
   uploadFile,
 );

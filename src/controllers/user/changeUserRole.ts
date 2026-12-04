@@ -47,6 +47,9 @@ export const changeUserRole = async (
     }
 
     user.role = role;
+    // A role change invalidates existing sessions so the new authority takes
+    // effect immediately.
+    user.tokenVersion = (Number(user.tokenVersion) || 0) + 1;
     await user.save();
 
     await recordAudit({

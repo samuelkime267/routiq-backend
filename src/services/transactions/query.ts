@@ -1,5 +1,8 @@
 import mongoose from "mongoose";
-import Dispute, { disputeStatusVariants } from "@/models/dispute.model";
+import Dispute, {
+  disputeStatusVariants,
+  type DisputeStatus,
+} from "@/models/dispute.model";
 import Escrow from "@/models/escrow.model";
 import Order from "@/models/order.model";
 import Payment, {
@@ -243,7 +246,7 @@ export async function findTransactionOrThrow(transactionId: string) {
         $in: disputeStatusVariants("OPEN").concat(
           disputeStatusVariants("UNDER_REVIEW"),
           disputeStatusVariants("AWAITING_INFORMATION"),
-        ),
+        ) as DisputeStatus[],
       },
     })
       .select("reference category status subject assignedTo createdAt")

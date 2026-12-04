@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { INTERNAL_JOB_SECRET } from "@/config/env";
 import { sweepEscrowReleases } from "@/services/escrow/release";
-import { createError } from "@/utils";
+import { createError, timingSafeEqualString } from "@/utils";
 
 function presentedSecret(req: Request): string | null {
   const header = req.header("x-internal-secret");
@@ -35,7 +35,7 @@ export const sweepEscrowJob = async (
       );
     }
 
-    if (presentedSecret(req) !== INTERNAL_JOB_SECRET) {
+    if (!timingSafeEqualString(presentedSecret(req), INTERNAL_JOB_SECRET)) {
       throw createError("Invalid job credentials", 401);
     }
 

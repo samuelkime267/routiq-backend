@@ -3,7 +3,7 @@ import Token from "@/models/token.model";
 import type { UserDocument } from "@/models/user.model";
 import { createError } from "@/utils/createError";
 import { assertActiveAdmin } from "@/utils/adminAccess";
-import { clearRefreshTokenCookieOptions } from "@/utils";
+import { clearRefreshTokenCookieOptions, hashKey } from "@/utils";
 
 export const adminLogout = async (
   req: Request,
@@ -19,14 +19,15 @@ export const adminLogout = async (
       throw createError("User not authenticated", 401);
     }
 
-    const denylisted = await Token.findOne({ refreshToken });
+    const hashedToken = hashKey(refreshToken);
+    const denylisted = await Token.findOne({ refreshToken: hashedToken });
     if (denylisted) {
       throw createError("User already logged out", 400);
     }
 
     await Token.create([
       {
-        refreshToken,
+        refreshToken: hashedToken,
         tokenExpiryDate,
         user: admin._id,
       },
@@ -35,7 +36,10 @@ export const adminLogout = async (
     res
       .clearCookie("refreshToken", clearRefreshTokenCookieOptions)
       .status(200)
-      .json({ message: "Admin logged out successfully", success: true });
+      .json({
+        message: "Admin logged out successfully",
+        success: true,
+      });
   } catch (error) {
     next(error);
   }

@@ -1,4 +1,6 @@
-const ALLOWED_TAGS = new Set([
+import sanitizeHtml from "sanitize-html";
+
+const ALLOWED_TAGS = [
   "p",
   "br",
   "strong",
@@ -16,68 +18,51 @@ const ALLOWED_TAGS = new Set([
   "blockquote",
   "span",
   "div",
-]);
+];
 
-const DANGEROUS_BLOCK = /<(script|style|iframe|object|embed|form|input|textarea|select|button|svg|math)\b[^>]*>[\s\S]*?<\/\1>/gi;
-const DANGEROUS_SELF = /<(script|style|iframe|object|embed|form|input|textarea|select|button|svg|math)\b[^>]*\/?>/gi;
+const options: sanitizeHtml.IOptions = {
+  allowedTags: ALLOWED_TAGS,
+  allowedAttributes: {
+    a: ["href", "target", "rel"],
+  },
+  // Only web and mail links are allowed. `javascript:`, `data:` and other
+  // schemes are dropped by the parser rather than matched with a regex.
+  allowedSchemes: ["http", "https", "mailto"],
+  allowedSchemesAppliedToAttributes: ["href"],
+  allowProtocolRelative: false,
+  disallowedTagsMode: "discard",
+  transformTags: {
+    a: sanitizeHtml.simpleTransform(
+      "a",
+      { target: "_blank", rel: "noopener noreferrer" },
+      true,
+    ),
+  },
+};
 
 /**
- * Whitelist sanitizer for vendor-authored rich text. It removes executable
- * markup and every attribute except a safe `href`, so a compromised client
- * cannot inject scripts into the marketplace or the admin console.
+ * Whitelist sanitizer for vendor-authored rich text.
+ *
+ * This uses a real HTML parser (`sanitize-html`) instead of regular
+ * expressions: malformed markup, nested tags and encoding tricks that defeat a
+ * regex are normalised before the allowlist is applied.
  */
 export function sanitizeRichText(input?: string | null): string | null {
   if (!input) return null;
 
-  let html = String(input);
+  const cleaned = sanitizeHtml(String(input), options).trim();
 
-  html = html.replace(DANGEROUS_BLOCK, "");
-  html = html.replace(DANGEROUS_SELF, "");
-  html = html.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-  html = html.replace(/\sstyle\s*=\s*("[^"]*"|'[^']*')/gi, "");
-
-  html = html.replace(
-    /<\/?([a-z0-9-]+)([^>]*)>/gi,
-    (match: string, rawTag: string, rawAttributes: string) => {
-      const tag = String(rawTag).toLowerCase();
-
-      if (!ALLOWED_TAGS.has(tag)) return "";
-
-      if (match.startsWith("</")) return `</${tag}>`;
-
-      if (tag === "a") {
-        const hrefMatch = /href\s*=\s*("([^"]*)"|'([^']*)')/i.exec(
-          rawAttributes,
-        );
-        const href = (hrefMatch?.[2] ?? hrefMatch?.[3] ?? "").trim();
-
-        if (!/^(https?:\/\/|mailto:)/i.test(href)) return "<a>";
-
-        const safe = href.replace(/"/g, "&quot;");
-
-        return `<a href="${safe}" target="_blank" rel="noopener noreferrer">`;
-      }
-
-      return `<${tag}>`;
-    },
-  );
-
-  const trimmed = html.trim();
-
-  return trimmed || null;
+  return cleaned || null;
 }
 
 /** Plain-text projection used for search, previews and table cells. */
 export function stripHtml(input?: string | null): string {
   if (!input) return "";
 
-  return input
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
+  return sanitizeHtml(String(input), {
+    allowedTags: [],
+    allowedAttributes: {},
+  })
     .replace(/\s+/g, " ")
     .trim();
 }

@@ -1,7 +1,10 @@
 import { NextFunction, Request, Response } from "express";
+import { hasPermission } from "@/config/permissions";
+import { auditActorFromUser, recordAudit, requestMetadata } from "@/lib/audit";
 import Store from "@/models/store.model";
 import { UpdateStoreSchemaType } from "@/schemas/store";
 import { recordStoreHistory } from "@/services/store/history";
+import { assertActiveAdmin } from "@/utils/adminAccess";
 import { createError } from "@/utils";
 
 export const updateStore = async (
@@ -16,12 +19,26 @@ export const updateStore = async (
     const store = await Store.findById(req.params.id);
     if (!store) throw createError("Store not found", 404);
 
+    const isAdmin = user.role === "admin";
+
+    if (isAdmin) {
+      // Administrative edits can change KYB identity and payout details, so
+      // they require the dedicated management permission, not just `stores.view`.
+      assertActiveAdmin(user);
+      if (!hasPermission(user, "stores.manage")) {
+        throw createError(
+          "You do not have permission to update store details",
+          403,
+        );
+      }
+    }
+
     const isOwner = store.owner.toString() === user._id.toString();
-    if (user.role !== "admin" && !isOwner) {
+    if (!isAdmin && !isOwner) {
       throw createError("You do not have permission to update this store", 403);
     }
 
-    if (user.role !== "admin" && !["pending", "rejected"].includes(store.status)) {
+    if (!isAdmin && !["pending", "rejected"].includes(store.status)) {
       throw createError(
         "A store can only be updated while pending or rejected",
         400,
@@ -39,7 +56,7 @@ export const updateStore = async (
 
     Object.assign(store, updates);
 
-    const resubmitting = user.role !== "admin";
+    const resubmitting = !isAdmin;
 
     if (resubmitting) {
       store.status = "pending";
@@ -62,6 +79,20 @@ export const updateStore = async (
         toStatus: "pending",
         actor: user._id,
         actorRole: "vendor",
+      });
+    } else {
+      // Record which fields an administrator changed without copying identity
+      // or bank values into the audit trail.
+      await recordAudit({
+        actor: auditActorFromUser(user),
+        action: "store.updated",
+        entityType: "store",
+        entityId: store._id,
+        entityLabel: store.name,
+        previousState: null,
+        newState: null,
+        metadata: { fields: Object.keys(updates) },
+        request: requestMetadata(req),
       });
     }
 

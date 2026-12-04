@@ -10,6 +10,10 @@ import {
   applyPaymentSuccess,
   markCheckoutPaymentFailed,
 } from "./apply";
+import {
+  checkPaymentAmount,
+  EXPECTED_PAYMENT_CURRENCY,
+} from "./amount";
 import { applyRefundWebhook } from "./refunds";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -160,13 +164,19 @@ export async function processPaystackWebhook(
     };
   }
 
-  const amountKobo = Math.round(Number(data.amount ?? 0));
-  const expectedKobo = Math.round(intent.total * 100);
   const successful = event === "charge.success" && status === "success";
+  const amountCheck = checkPaymentAmount(
+    intent.total,
+    data.amount,
+    data.currency,
+  );
 
-  if (successful && amountKobo !== expectedKobo) {
+  if (successful && !amountCheck.matches) {
     ledger.status = "ignored";
-    ledger.error = `Amount mismatch: expected ${expectedKobo} kobo, received ${amountKobo} kobo.`;
+    ledger.error =
+      amountCheck.mismatch === "currency"
+        ? `Currency mismatch: expected ${EXPECTED_PAYMENT_CURRENCY}, received ${amountCheck.receivedCurrency || "unknown"}.`
+        : `Amount mismatch: expected ${amountCheck.expectedKobo} kobo, received ${amountCheck.receivedKobo} kobo.`;
     ledger.processedAt = new Date();
     await ledger.save();
 
@@ -175,7 +185,10 @@ export async function processPaystackWebhook(
       duplicate: false,
       processed: false,
       status: "ignored",
-      message: "Payment amount did not match the checkout total.",
+      message:
+        amountCheck.mismatch === "currency"
+          ? "Payment currency did not match the checkout."
+          : "Payment amount did not match the checkout total.",
     };
   }
 

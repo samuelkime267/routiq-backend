@@ -8,3 +8,5 @@ export * from "./createError";
 export * from "./refreshCookie";
 export * from "./adminAccess";
 export * from "./sanitizeHtml";
+export * from "./safeCompare";
+export * from "./mongoId";

@@ -12,6 +12,7 @@ import {
   isAuthenticated,
   requireAdmin,
   requirePermission,
+  webhookRateLimiter,
 } from "@/middleware";
 import { cancelShipmentValidator } from "@/validators/shipment.validator";
 
@@ -19,7 +20,11 @@ const shipmentRouter = Router();
 
 // Provider webhook: authenticated by the HMAC signature, not a user session.
 // It must be declared before `/:shipmentId` so Express does not capture it.
-shipmentRouter.post("/webhooks/shipbubble", shipbubbleWebhook);
+shipmentRouter.post(
+  "/webhooks/shipbubble",
+  webhookRateLimiter,
+  shipbubbleWebhook,
+);
 
 shipmentRouter.get(
   "/",

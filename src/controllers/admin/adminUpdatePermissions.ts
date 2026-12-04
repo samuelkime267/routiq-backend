@@ -35,6 +35,7 @@ export const adminUpdatePermissions = async (
 
     target.permissionGrants = granted;
     target.permissionRevocations = revoked;
+    target.tokenVersion = (Number(target.tokenVersion) || 0) + 1;
     await target.save();
 
     await recordActivity({

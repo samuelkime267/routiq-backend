@@ -40,6 +40,12 @@ export const resetPassword = async (
     user.passwordResetToken = undefined;
     user.passwordResetTokenExpiryDate = undefined;
     user.otpAttempts = 0;
+    user.otpFailedAttempts = 0;
+    user.otpLockedUntil = null;
+    user.failedLoginAttempts = 0;
+    user.loginLockedUntil = null;
+    // Revoke every refresh token issued before the password changed.
+    user.tokenVersion = (Number(user.tokenVersion) || 0) + 1;
 
     await user.save();
 

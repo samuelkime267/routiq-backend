@@ -58,6 +58,7 @@ export const adminUpdateRole = async (
     // privilege from the previous role into the new one.
     target.permissionGrants = [];
     target.permissionRevocations = [];
+    target.tokenVersion = (Number(target.tokenVersion) || 0) + 1;
 
     await target.save();
 

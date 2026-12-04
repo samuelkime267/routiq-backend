@@ -83,6 +83,39 @@ const userSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    /**
+     * Verification hardening: after too many wrong OTPs the account is locked
+     * out of verification for a cooling-off window.
+     */
+    otpFailedAttempts: {
+      type: Number,
+      default: 0,
+    },
+    otpLockedUntil: {
+      type: Date,
+      default: null,
+    },
+    /**
+     * Embedded in every refresh token. Incrementing it invalidates all existing
+     * refresh tokens (password reset, role change, suspension) without needing
+     * to track each token individually.
+     */
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
+    /**
+     * Per-account credential stuffing protection, independent of the IP-based
+     * rate limiter.
+     */
+    failedLoginAttempts: {
+      type: Number,
+      default: 0,
+    },
+    loginLockedUntil: {
+      type: Date,
+      default: null,
+    },
     role: {
       type: String,
       enum: USER_ROLES,
@@ -169,6 +202,11 @@ const userSchema = new mongoose.Schema(
         delete result.passwordResetTokenExpiryDate;
         delete result.otpLastSentAt;
         delete result.otpAttempts;
+        delete result.otpFailedAttempts;
+        delete result.otpLockedUntil;
+        delete result.tokenVersion;
+        delete result.failedLoginAttempts;
+        delete result.loginLockedUntil;
         delete result.__v;
 
         return result;

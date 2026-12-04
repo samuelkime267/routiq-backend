@@ -1,8 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import { RegisterSchemaType } from "@/schemas/auth";
 import User from "@/models/user.model";
-import { CustomError } from "@/types";
-import { generateJwtToken, refreshTokenCookieOptions } from "@/utils";
+import { generateJwtToken, refreshTokenCookieOptions, createError } from "@/utils";
 import { actorFromUser, recordActivity } from "@/lib/activity";
 import { issueEmailVerificationOtp } from "@/services/auth";
 import bcrypt from "bcryptjs";
@@ -26,30 +25,32 @@ export const register = async (
       username: normalizedUsername,
     });
 
-    if (existingUserEmail) {
-      const error = new Error() as CustomError;
-      error.message = "User with given email already exists";
-      error.statusCode = 400;
-      throw error;
-    }
-    if (existingUserUsername) {
-      const error = new Error() as CustomError;
-      error.message = "User with given username already exists";
-      error.statusCode = 400;
-      throw error;
+    // A single message for either collision: separate "email exists" and
+    // "username exists" responses would let an attacker map registered emails.
+    if (existingUserEmail || existingUserUsername) {
+      throw createError("An account with these details already exists", 400);
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    const user = await User.create({
-      email: normalizedEmail,
-      name,
-      username: normalizedUsername,
-      password: hashedPassword,
-      role,
-    });
+    let user;
+    try {
+      user = await User.create({
+        email: normalizedEmail,
+        name,
+        username: normalizedUsername,
+        password: hashedPassword,
+        role,
+      });
+    } catch (createError_) {
+      // Handles the race where two requests pass the lookup above at once.
+      if ((createError_ as { code?: number }).code === 11000) {
+        throw createError("An account with these details already exists", 400);
+      }
+      throw createError_;
+    }
 
-    const token = generateJwtToken(user._id);
+    const token = generateJwtToken(user._id, false, 0);
 
     // The first code goes out with the account so the user never has to ask for
     // it. A mail outage must not fail registration: the resend endpoint can
@@ -83,7 +84,11 @@ export const register = async (
       .json({
         message: "User created successfully",
         success: true,
-        data: { user, token, verificationEmailSent },
+        data: {
+          user,
+          token: { accessToken: token.accessToken },
+          verificationEmailSent,
+        },
       });
   } catch (error) {
     next(error);

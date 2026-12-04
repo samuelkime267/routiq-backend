@@ -6,6 +6,7 @@ import { actorFromUser, recordActivity } from "@/lib/activity";
 import { auditActorFromUser, recordAudit, requestMetadata } from "@/lib/audit";
 import { assertPermission } from "@/utils/adminAccess";
 import { recordStoreHistory } from "@/services/store/history";
+import { canRevealStorePii, maskStorePii } from "@/services/store/pii";
 import { notifyVendor } from "@/services/notifications/notify";
 import type { Permission } from "@/config/permissions";
 
@@ -134,7 +135,7 @@ export const reviewStore = async (
     res.status(200).json({
       message: `Store ${status} successfully`,
       success: true,
-      data: { store },
+      data: { store: canRevealStorePii(req.user) ? store : maskStorePii(store) },
     });
   } catch (error) {
     next(error);

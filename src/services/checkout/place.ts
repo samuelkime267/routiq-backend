@@ -537,65 +537,67 @@ export async function placeCheckout(
         }
       : null;
 
-    const orderRows = await Order.create(
-      quote.groups.map((group, index) => ({
-        orderNumber: numbers.orders[index].orderNumber,
-        masterOrderNumber: numbers.masterOrderNumber,
-        subOrderNumber: numbers.orders[index].subOrderNumber,
-        customer: customer._id,
-        store: group.store._id,
-        vendor: group.vendor,
-        items: group.items.map((line) => ({
-          product: line.product,
-          name: line.name,
-          quantity: line.quantity,
-          unitPrice: line.unitPrice,
-          total: line.lineTotal,
-        })),
-        subtotal: group.subtotal,
-        shippingFee: group.deliveryFee,
-        discount: group.discount,
-        total: group.total,
-        status: "pending",
-        paymentStatus: "pending",
-        shippingCity: address?.city ?? null,
-        shippingState: address?.state ?? null,
-        shippingAddress,
-        delivery: deliverySnapshot(group.selectedDelivery),
-        placedAt: now,
-        expectedDeliveryAt: group.estimatedDeliveryAt
-          ? new Date(group.estimatedDeliveryAt)
-          : null,
-        timeline: [
-          {
-            type: "created",
-            occurredAt: now,
-            description: "Order placed at checkout and awaiting payment.",
-            source: "system",
-          },
-        ],
+    const orderContents = quote.groups.map((group, index) => ({
+      orderNumber: numbers.orders[index].orderNumber,
+      masterOrderNumber: numbers.masterOrderNumber,
+      subOrderNumber: numbers.orders[index].subOrderNumber,
+      customer: customer._id,
+      store: group.store._id,
+      vendor: group.vendor,
+      items: group.items.map((line) => ({
+        product: line.product,
+        name: line.name,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        total: line.lineTotal,
       })),
-    );
+      subtotal: group.subtotal,
+      shippingFee: group.deliveryFee,
+      discount: group.discount,
+      total: group.total,
+      status: "pending" as const,
+      paymentStatus: "pending" as const,
+      shippingCity: address?.city ?? null,
+      shippingState: address?.state ?? null,
+      shippingAddress,
+      delivery: deliverySnapshot(group.selectedDelivery),
+      placedAt: now,
+      expectedDeliveryAt: group.estimatedDeliveryAt
+        ? new Date(group.estimatedDeliveryAt)
+        : null,
+      timeline: [
+        {
+          type: "created" as const,
+          occurredAt: now,
+          description: "Order placed at checkout and awaiting payment.",
+          source: "system" as const,
+        },
+      ],
+    }));
+
+    // The mapped rows are valid creates; Mongoose's strict overload typing does
+    // not infer the array overload from the widened literal types above.
+    const orderRows = await Order.create(orderContents as never[]);
 
     createdOrders.push(...orderRows);
 
-    const paymentRows = await Payment.create(
-      orderRows.map((order, index) => ({
-        reference: paymentReferences[index],
-        order: order._id,
-        customer: customer._id,
-        store: order.store,
-        vendor: order.vendor,
-        amount: order.total,
-        platformFee: platformFeeFor(order.total),
-        vendorAmount: vendorAmountFor(order.total),
-        currency: "NGN",
-        status: "pending",
-        channel: "card",
-        provider: "paystack",
-        providerReference,
-      })),
-    );
+    const paymentContents = orderRows.map((order, index) => ({
+      reference: paymentReferences[index],
+      order: order._id,
+      customer: customer._id,
+      store: order.store,
+      vendor: order.vendor,
+      amount: order.total,
+      platformFee: platformFeeFor(order.total),
+      vendorAmount: vendorAmountFor(order.total),
+      currency: "NGN" as const,
+      status: "pending" as const,
+      channel: "card" as const,
+      provider: "paystack" as const,
+      providerReference,
+    }));
+
+    const paymentRows = await Payment.create(paymentContents as never[]);
 
     createdPayments.push(...paymentRows);
 

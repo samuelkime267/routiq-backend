@@ -29,13 +29,11 @@ function payloadPreview(value: unknown) {
 export { payloadPreview };
 
 export function clientIp(req: Request) {
-  const forwarded = req.headers?.["x-forwarded-for"];
-
-  if (typeof forwarded === "string" && forwarded.length > 0) {
-    return forwarded.split(",")[0]?.trim();
-  }
-
-  return req.ip;
+  // Express resolves `req.ip` through the configured `trust proxy` setting, so
+  // `X-Forwarded-For` is only honoured when the deployment explicitly trusts a
+  // proxy. Reading the header directly here would let any client spoof its IP
+  // and poison logs or bypass IP-based limits.
+  return req.ip || "unknown";
 }
 
 function requestIdFor(req: Request) {

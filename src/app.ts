@@ -1,9 +1,19 @@
 import express from "express";
+import helmet from "helmet";
 import { connectDb } from "./config/db";
 import authRouter from "./routes/auth.route";
 import { errorMiddleware } from "./middleware/error.middleware";
 import cookieParser from "cookie-parser";
-import { FRONTEND_URL, NODE_ENV, PORT } from "./config/env";
+import {
+  ADMIN_URL,
+  FRONTEND_URL,
+  MARKETPLACE_URL,
+  NODE_ENV,
+  PORT,
+  TRUST_PROXY,
+  VENDOR_URL,
+} from "./config/env";
+import { globalRateLimiter } from "./middleware/rateLimit.middleware";
 import usersRouter from "./routes/user.route";
 import transactionRouter from "./routes/transaction.route";
 import escrowRouter from "./routes/escrow.route";
@@ -44,15 +54,45 @@ const app = express();
 // when CORS or the JSON body parser rejects it before it reaches a route.
 app.use(requestLogger);
 
+// A broad per-IP ceiling sits in front of the routes; stricter buckets are
+// attached to the sensitive endpoints themselves.
+app.use(globalRateLimiter);
+
 const log = logger.child({ scope: "server" });
 
-const allowedOrigins = [
+// Honour X-Forwarded-For only when the deployment says a proxy is in front of
+// the app. Trusting it unconditionally lets a caller spoof its own IP.
+app.set("trust proxy", TRUST_PROXY);
+
+// The API only serves JSON plus the small OAuth popup page. That page sets its
+// own nonce-based CSP, so helmet's HTML-oriented defaults are disabled here;
+// COOP is disabled so the popup can keep its `window.opener` reference.
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginOpenerPolicy: false,
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  }),
+);
+
+const developmentOrigins = [
   "http://localhost:3000",
   "http://vendor.localhost:3000",
   "http://admin.localhost:3000",
   "http://localhost:5173",
-  FRONTEND_URL,
 ];
+
+// In production only the configured app origins are accepted. Development
+// keeps the local hostnames so the three local apps can talk to the API.
+const allowedOrigins = Array.from(
+  new Set([
+    ...(NODE_ENV === "production" ? [] : developmentOrigins),
+    FRONTEND_URL,
+    VENDOR_URL,
+    ADMIN_URL,
+    MARKETPLACE_URL,
+  ]),
+);
 
 app.use(
   cors({
@@ -71,6 +111,8 @@ app.use(
 app.use(passport.initialize());
 app.use(
   express.json({
+    // Cap the JSON body so an oversized payload cannot exhaust memory.
+    limit: "100kb",
     // Provider webhooks sign the exact request bytes, so keep a raw copy for
     // HMAC verification before the body is parsed.
     verify: (req, _res, buffer) => {
@@ -79,6 +121,14 @@ app.use(
   }),
 );
 app.use(cookieParser());
+
+// Auth responses carry tokens and account state and must never be cached by a
+// browser, proxy or shared cache.
+app.use("/api/v1/auth", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Pragma", "no-cache");
+  next();
+});
 
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/admin", adminRouter);

@@ -1,5 +1,9 @@
 import mongoose, { InferSchemaType, HydratedDocument } from "mongoose";
 import { NIGERIAN_STATES } from "@/config/nigeria";
+import {
+  decryptPiiGetter,
+  encryptPiiSetter,
+} from "@/lib/crypto/fieldEncryption";
 
 export enum BusinessType {
   INDIVIDUAL = "individual",
@@ -74,14 +78,29 @@ const operatingHourSchema = new mongoose.Schema(
   { _id: false },
 );
 
+/**
+ * Identity and payout fields are encrypted at rest. The getter exposes plaintext
+ * to application code; controllers mask it before sending it to a client unless
+ * the caller holds `stores.manage`. See `lib/crypto/fieldEncryption.ts`.
+ */
 const representativeSchema = new mongoose.Schema(
   {
     fullName: { type: String, required: true, trim: true },
     dateOfBirth: { type: Date, required: true },
     nationality: { type: String, required: true, default: "Nigerian" },
     idType: { type: String, enum: [...ID_TYPES], required: true },
-    idNumber: { type: String, required: true, trim: true },
-    nin: { type: String, default: null, trim: true },
+    idNumber: {
+      type: String,
+      required: true,
+      set: encryptPiiSetter,
+      get: decryptPiiGetter,
+    },
+    nin: {
+      type: String,
+      default: null,
+      set: encryptPiiSetter,
+      get: decryptPiiGetter,
+    },
   },
   { _id: false },
 );
@@ -91,7 +110,12 @@ const settlementAccountSchema = new mongoose.Schema(
     bankName: { type: String, required: true, trim: true },
     bankCode: { type: String, required: true, trim: true },
     accountName: { type: String, required: true, trim: true },
-    accountNumber: { type: String, required: true, trim: true },
+    accountNumber: {
+      type: String,
+      required: true,
+      set: encryptPiiSetter,
+      get: decryptPiiGetter,
+    },
   },
   { _id: false },
 );
@@ -284,7 +308,14 @@ const storeSchema = new mongoose.Schema(
       required: true,
     },
   },
-  { timestamps: true },
+  {
+    timestamps: true,
+    // Encrypted PII is stored as ciphertext; the getters decrypt it so JSON
+    // responses and application code see the real value. Controllers mask it
+    // for callers without `stores.manage`.
+    toJSON: { getters: true },
+    toObject: { getters: true },
+  },
 );
 
 storeSchema.index({ location: "2dsphere" });

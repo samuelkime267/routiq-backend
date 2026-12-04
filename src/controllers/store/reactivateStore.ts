@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import type { ReactivateStoreSchemaType } from "@/schemas/store";
 import { runAdminStoreAction } from "@/services/store/adminAction";
+import { canRevealStorePii, maskStorePii } from "@/services/store/pii";
 import { createError } from "@/utils";
 
 export const reactivateStore = async (
@@ -24,7 +25,7 @@ export const reactivateStore = async (
     res.status(200).json({
       message: "Store reactivated successfully",
       success: true,
-      data: { store },
+      data: { store: canRevealStorePii(req.user) ? store : maskStorePii(store) },
     });
   } catch (error) {
     next(error);

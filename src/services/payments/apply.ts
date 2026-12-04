@@ -192,7 +192,10 @@ export async function applyPaymentSuccess(
     }
   }
 
-  if (applied || intent.status !== "paid") {
+  // Only mark the checkout paid when a payment record actually matched. A
+  // provider callback with a valid reference but no local payment must not turn
+  // an unpaid intent into a paid one.
+  if (payments.length > 0 && (applied || intent.status !== "paid")) {
     intent.status = "paid";
     intent.paidAt = paidAt;
     intent.failureReason = null;
@@ -207,7 +210,7 @@ export async function applyPaymentSuccess(
     applied,
     alreadyPaid: !applied && intent.status === "paid",
     masterOrderNumber: input.masterOrderNumber,
-    paymentStatus: "paid",
+    paymentStatus: intent.status === "paid" ? "paid" : "pending",
     orderNumbers,
   };
 }

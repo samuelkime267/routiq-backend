@@ -7,6 +7,10 @@ import {
   markCheckoutPaymentFailed,
 } from "./apply";
 import { verifyPaystackTransaction } from "./paystack";
+import {
+  checkPaymentAmount,
+  EXPECTED_PAYMENT_CURRENCY,
+} from "./amount";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger("payments");
@@ -144,22 +148,26 @@ export async function verifyCheckoutPayment(
   if (verification.status === "success") {
     // Compare the exact kobo amounts: Paystack reports kobo, while the intent
     // stores Naira, and rounding each side separately caused false mismatches.
-    const expectedKobo = Math.round(intent.total * 100);
+    const amountCheck = checkPaymentAmount(
+      intent.total,
+      verification.amountKobo,
+      verification.currency,
+    );
 
-    if (
-      verification.amountKobo !== expectedKobo ||
-      (verification.currency && verification.currency !== "NGN")
-    ) {
+    if (!amountCheck.matches) {
       log.error("Paystack amount or currency mismatch", {
         masterOrderNumber: intent.masterOrderNumber,
-        expectedKobo,
-        receivedKobo: verification.amountKobo,
-        expectedCurrency: "NGN",
-        receivedCurrency: verification.currency,
+        expectedKobo: amountCheck.expectedKobo,
+        receivedKobo: amountCheck.receivedKobo,
+        expectedCurrency: EXPECTED_PAYMENT_CURRENCY,
+        receivedCurrency: amountCheck.receivedCurrency,
+        mismatch: amountCheck.mismatch,
       });
 
       throw createError(
-        "The payment amount did not match the checkout total. Contact support before retrying.",
+        amountCheck.mismatch === "currency"
+          ? "The payment currency did not match the checkout. Contact support before retrying."
+          : "The payment amount did not match the checkout total. Contact support before retrying.",
         409,
       );
     }

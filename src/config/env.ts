@@ -38,13 +38,101 @@ export const LOG_REQUEST_BODY =
   ).toLowerCase() === "true";
 
 export const MONGO_URL = process.env.MONGO_URL || "";
-export const JWT_SECRET = process.env.JWT_SECRET || "overlysecretsomething";
+
+/**
+ * Values that have shipped in example files or previous versions. They are
+ * public knowledge, so treating them as a valid secret would let anyone forge a
+ * token. A production boot fails fast when one of these is in use.
+ */
+const EXAMPLE_SECRETS = new Set([
+  "overlysecretsomething",
+  "secret",
+  "changeme",
+  "change-me",
+  "your-secret",
+  "your_jwt_secret",
+  "jwt_secret",
+  "supersecret",
+]);
+
+const isUsableSecret = (value: string | undefined) =>
+  Boolean(value && value.trim().length >= 16 && !EXAMPLE_SECRETS.has(value.trim().toLowerCase()));
+
+function resolveSecret(name: string, fallback = "") {
+  const value = process.env[name];
+  const usable = isUsableSecret(value);
+
+  if (usable) return value as string;
+
+  if (NODE_ENV === "production") {
+    throw new Error(
+      `${name} must be set to a strong value (at least 16 characters) before running in production`,
+    );
+  }
+
+  // Development and tests still need a working secret so the app boots, but the
+  // value is never the predictable example string. Prefer the configured value
+  // when it exists, otherwise a clearly-labelled development placeholder.
+  if (value && value.trim()) {
+    console.warn(
+      `[env] ${name} is weak or a known example value; using it for ${NODE_ENV} only`,
+    );
+    return value;
+  }
+
+  console.warn(
+    `[env] ${name} is not set; using an insecure development placeholder`,
+  );
+
+  return fallback || `dev-only-${name.toLowerCase()}-placeholder`;
+}
+
+export const JWT_SECRET = resolveSecret("JWT_SECRET");
+
+/**
+ * `HASH_SECRET` keys the HMAC used for hashed tokens and the PII encryption key
+ * derivation. It must never be empty; in development it falls back to
+ * `JWT_SECRET` so hashed tokens keep working on a fresh checkout.
+ */
+export const HASH_SECRET = resolveSecret("HASH_SECRET", JWT_SECRET);
+
+/**
+ * Optional dedicated key for field-level PII encryption. When unset, a key is
+ * derived from `HASH_SECRET`; setting it allows key rotation independent of the
+ * token hashing secret.
+ */
+export const PII_ENCRYPTION_KEY = process.env.PII_ENCRYPTION_KEY || "";
+
 export const JWT_ACCESS_EXPIRES_IN = (process.env.JWT_ACCESS_EXPIRES_IN ||
   "5m") as `${number}`;
 export const JWT_REFRESH_EXPIRES_IN = (process.env.JWT_REFRESH_EXPIRES_IN ||
   "30d") as `${number}`;
 export const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
 export const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || "";
+
+/**
+ * Express `trust proxy` setting. Behind a load balancer the client IP must be
+ * read from `X-Forwarded-For`, but trusting that header when the app is exposed
+ * directly lets a caller spoof its IP. Unset means "do not trust", which is the
+ * safe default; set `TRUST_PROXY=1` for a single proxy hop, `true` for a trusted
+ * platform, or a comma-separated subnet list.
+ */
+export const TRUST_PROXY: boolean | number | string = (() => {
+  const raw = (process.env.TRUST_PROXY || "").trim();
+  if (!raw) return false;
+  if (raw.toLowerCase() === "true") return true;
+  if (raw.toLowerCase() === "false") return false;
+  if (/^\d+$/.test(raw)) return Number(raw);
+  return raw;
+})();
+
+/**
+ * In-memory rate limiting is enabled by default in every environment except
+ * tests, where the suites call controllers directly and expect no throttling.
+ */
+export const RATE_LIMIT_ENABLED =
+  (process.env.RATE_LIMIT_ENABLED || (process.env.VITEST ? "false" : "true"))
+    .toLowerCase() === "true";
 
 export const SMTP_HOST = process.env.SMTP_HOST || "";
 export const SMTP_PORT = Number(process.env.SMTP_PORT || 587);
@@ -68,8 +156,6 @@ export const ADMIN_URL =
  */
 export const VENDOR_URL =
   process.env.VENDOR_URL || "http://vendor.localhost:3000";
-
-export const HASH_SECRET = process.env.HASH_SECRET || "";
 
 export const CLOUDINARY_CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || "";
 export const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY || "";

@@ -1,6 +1,6 @@
 import Token from "@/models/token.model";
 import { CustomError } from "@/types";
-import { clearRefreshTokenCookieOptions } from "@/utils";
+import { clearRefreshTokenCookieOptions, hashKey } from "@/utils";
 import { NextFunction, Request, Response } from "express";
 
 export const logout = async (
@@ -17,7 +17,8 @@ export const logout = async (
       throw error;
     }
 
-    const token = await Token.findOne({ refreshToken });
+    const hashedToken = hashKey(refreshToken);
+    const token = await Token.findOne({ refreshToken: hashedToken });
 
     if (token) {
       const error = new Error("User already logged out") as CustomError;
@@ -27,7 +28,7 @@ export const logout = async (
 
     await Token.create([
       {
-        refreshToken,
+        refreshToken: hashedToken,
         tokenExpiryDate,
         user: user._id,
       },
@@ -36,7 +37,10 @@ export const logout = async (
     res
       .clearCookie("refreshToken", clearRefreshTokenCookieOptions)
       .status(200)
-      .json({ message: "User logged out successfully", success: true });
+      .json({
+        message: "User logged out successfully",
+        success: true,
+      });
   } catch (error) {
     next(error);
   }

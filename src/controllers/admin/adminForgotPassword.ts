@@ -4,7 +4,6 @@ import { sendMail } from "@/lib/mail/mailer";
 import { adminPasswordResetTemplate } from "@/lib/mail/template";
 import User from "@/models/user.model";
 import type { ResetPasswordSchemaType } from "@/schemas/auth";
-import { createError } from "@/utils/createError";
 import { generateToken } from "@/utils";
 
 const GENERIC_MESSAGE =
@@ -42,10 +41,12 @@ export const adminForgotPassword = async (
       otpLastSentAt &&
       otpLastSentAt > new Date(now.getTime() - 1 * 60 * 1000)
     ) {
-      throw createError(
-        "You can only request a new reset link once every minute.",
-        429,
-      );
+      // Keep the response identical to the unknown-account path so the endpoint
+      // cannot be used to confirm that an admin email exists.
+      return res.status(200).json({
+        message: GENERIC_MESSAGE,
+        success: true,
+      });
     }
 
     if (
@@ -56,10 +57,10 @@ export const adminForgotPassword = async (
     }
 
     if (user.otpAttempts >= 5) {
-      throw createError(
-        "Too many reset requests. Please try again later.",
-        429,
-      );
+      return res.status(200).json({
+        message: GENERIC_MESSAGE,
+        success: true,
+      });
     }
 
     const { token, hashedToken, expiresAt } = generateToken();

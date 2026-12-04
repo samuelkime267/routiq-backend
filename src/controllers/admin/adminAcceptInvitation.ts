@@ -74,6 +74,12 @@ export const adminAcceptInvitation = async (
     admin.passwordResetToken = null;
     admin.passwordResetTokenExpiryDate = null;
     admin.lastLoginAt = now;
+    admin.failedLoginAttempts = 0;
+    admin.loginLockedUntil = null;
+    admin.otpFailedAttempts = 0;
+    admin.otpLockedUntil = null;
+    // Activation starts a fresh session generation.
+    admin.tokenVersion = (Number(admin.tokenVersion) || 0) + 1;
     Object.assign(admin, syncAdminStatusFields("ACTIVE"));
     await admin.save();
 
@@ -126,7 +132,11 @@ export const adminAcceptInvitation = async (
       request: requestMetadata(req),
     });
 
-    const jwt = generateJwtToken(admin._id);
+    const jwt = generateJwtToken(
+      admin._id,
+      false,
+      Number(admin.tokenVersion) || 0,
+    );
 
     res
       .cookie("refreshToken", jwt.refreshToken, refreshTokenCookieOptions)
@@ -136,7 +146,7 @@ export const adminAcceptInvitation = async (
         success: true,
         data: {
           user: admin,
-          token: jwt,
+          token: { accessToken: jwt.accessToken },
           permissions: permissionsForAdmin(admin),
         },
       });

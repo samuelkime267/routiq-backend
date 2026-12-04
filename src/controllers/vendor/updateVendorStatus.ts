@@ -36,6 +36,7 @@ export const updateVendorStatus = async (
       vendor.suspendedBy = null;
     }
 
+    vendor.tokenVersion = (Number(vendor.tokenVersion) || 0) + 1;
     await vendor.save();
 
     const suspended = status === "suspended";

@@ -4,6 +4,7 @@ import StoreReview, {
   type StoreReviewAction,
 } from "@/models/storeReview.model";
 import { actorFromUser, recordActivity } from "@/lib/activity";
+import { asObjectId } from "@/utils/mongoId";
 import { auditActorFromUser, recordAudit } from "@/lib/audit";
 import { createError } from "@/utils";
 import { notifyVendor } from "@/services/notifications/notify";
@@ -265,7 +266,7 @@ export async function performStoreAction({
     toStatus,
     reason: reason ?? null,
     message: message ?? null,
-    actor: actor._id ?? null,
+    actor: asObjectId(actor._id),
     actorRole: "admin",
     metadata: note ? { note } : {},
   });

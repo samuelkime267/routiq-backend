@@ -102,6 +102,11 @@ export const errorMiddleware = (
 
     const statusCode = error.statusCode || 500;
     const message = error.message || "Something went wrong";
+    // An unexpected 500 can contain internal details (driver messages, stack
+    // fragments). Curated 4xx/5xx business errors keep their message; an
+    // unclassified 500 is always generic to the client.
+    const publicMessage =
+      statusCode === 500 ? "Something went wrong" : message;
     const meta = {
       ...requestContext(req, requestId),
       status: statusCode,
@@ -121,7 +126,7 @@ export const errorMiddleware = (
 
     res.status(statusCode).json({
       success: false,
-      message,
+      message: publicMessage,
       ...(typeof error.retryAfterSeconds === "number"
         ? { retryAfterSeconds: error.retryAfterSeconds }
         : {}),

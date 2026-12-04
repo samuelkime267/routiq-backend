@@ -37,6 +37,7 @@ export const adminUpdateStatus = async (
     assertCanChangeAdminStatus(actor, target, adminStatus, activeSuperAdmins);
 
     Object.assign(target, syncAdminStatusFields(adminStatus));
+    target.tokenVersion = (Number(target.tokenVersion) || 0) + 1;
     await target.save();
 
     const statusLabel =

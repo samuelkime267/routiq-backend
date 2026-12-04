@@ -1,9 +1,24 @@
 import { NextFunction, Request, Response } from "express";
 import { LoginSchemaType } from "@/schemas/auth";
 import User from "@/models/user.model";
-import { CustomError } from "@/types";
-import { generateJwtToken, refreshTokenCookieOptions } from "@/utils";
+import { createError, generateJwtToken, refreshTokenCookieOptions } from "@/utils";
+import {
+  assertLoginNotLocked,
+  clearFailedLogins,
+  registerFailedLogin,
+} from "@/services/auth";
 import bcrypt from "bcryptjs";
+
+/**
+ * Compared against when the email is unknown so the response time does not
+ * reveal whether an account exists.
+ */
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(
+  "routiq-invalid-account-placeholder",
+  10,
+);
+
+const INVALID_CREDENTIALS = "Invalid email or password";
 
 export const login = async (
   req: Request,
@@ -15,43 +30,50 @@ export const login = async (
     const existingUser = await User.findOne({
       email: email.toLowerCase(),
     }).select("+password");
+
+    // Always perform a bcrypt comparison, even for an unknown email, so the
+    // timing of the two branches is comparable.
+    const canUsePassword =
+      Boolean(existingUser?.password) &&
+      existingUser?.authProvider === "local";
+    const passwordHash = canUsePassword
+      ? (existingUser!.password as string)
+      : DUMMY_PASSWORD_HASH;
+
+    const isPasswordCorrect = await bcrypt.compare(password, passwordHash);
+
     if (!existingUser) {
-      const error = new Error() as CustomError;
-      error.message = "User does not exist";
-      error.statusCode = 400;
-      throw error;
+      throw createError(INVALID_CREDENTIALS, 401);
     }
+
+    assertLoginNotLocked(existingUser);
+
+    if (!canUsePassword || !isPasswordCorrect) {
+      await registerFailedLogin(existingUser);
+      throw createError(INVALID_CREDENTIALS, 401);
+    }
+
+    // The credential is proven before any account-type message is returned, so
+    // an unauthenticated caller cannot use these errors to enumerate accounts.
     if (existingUser.role === "admin") {
-      const error = new Error() as CustomError;
-      error.message = "Administrators must sign in through the admin console";
-      error.statusCode = 403;
-      throw error;
+      throw createError(
+        "Administrators must sign in through the admin console",
+        403,
+      );
     }
-    if (!existingUser.password || existingUser.authProvider !== "local") {
-      const error = new Error() as CustomError;
-      error.message = `Login using provider used previously: ${existingUser.authProvider}`;
-      error.statusCode = 400;
-      throw error;
-    }
+
     if (existingUser.status && existingUser.status !== "active") {
-      const error = new Error() as CustomError;
-      error.message = "Account is not active";
-      error.statusCode = 403;
-      throw error;
+      throw createError("Account is not active", 403);
     }
 
-    const isPasswordCorrect = await bcrypt.compare(
-      password,
-      existingUser.password,
+    await clearFailedLogins(existingUser);
+    await existingUser.save();
+
+    const token = generateJwtToken(
+      existingUser._id,
+      false,
+      Number(existingUser.tokenVersion) || 0,
     );
-    if (!isPasswordCorrect) {
-      const error = new Error() as CustomError;
-      error.message = "Invalid credentials";
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const token = generateJwtToken(existingUser._id);
 
     res
       .cookie("refreshToken", token.refreshToken, refreshTokenCookieOptions)
@@ -59,7 +81,7 @@ export const login = async (
       .json({
         message: "User logged in successfully",
         success: true,
-        data: { user: existingUser, token },
+        data: { user: existingUser, token: { accessToken: token.accessToken } },
       });
   } catch (error) {
     next(error);

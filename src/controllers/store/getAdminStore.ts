@@ -1,9 +1,11 @@
 import type { NextFunction, Request, Response } from "express";
+import { auditActorFromUser, recordAudit, requestMetadata } from "@/lib/audit";
 import Product from "@/models/product.model";
 import Order from "@/models/order.model";
 import Payment from "@/models/payment.model";
 import Store from "@/models/store.model";
 import StoreReview from "@/models/storeReview.model";
+import { canRevealStorePii, maskStorePii } from "@/services/store/pii";
 import { getStoreApprovalReadiness } from "@/services/store/workflow";
 import { createError } from "@/utils";
 
@@ -53,11 +55,33 @@ export const getAdminStore = async (
       ]),
     ]);
 
+    const reveal = canRevealStorePii(req.user);
+
+    if (reveal) {
+      await recordAudit({
+        actor: auditActorFromUser(req.user),
+        action: "store.pii_viewed",
+        entityType: "store",
+        entityId: store._id,
+        entityLabel: store.name,
+        previousState: null,
+        newState: null,
+        metadata: {
+          fields: [
+            "representative.idNumber",
+            "representative.nin",
+            "settlementAccount.accountNumber",
+          ],
+        },
+        request: requestMetadata(req),
+      });
+    }
+
     res.status(200).json({
       message: "Store retrieved successfully",
       success: true,
       data: {
-        store,
+        store: reveal ? store : maskStorePii(store),
         history,
         readiness: getStoreApprovalReadiness(store),
         metrics: {

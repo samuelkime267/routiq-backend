@@ -463,10 +463,13 @@ describe("audit trail", () => {
     });
   });
 
-  it("captures the first forwarded address and request shape", () => {
+  it("uses the resolved request address and ignores a spoofed forwarded header", () => {
     const meta = requestMetadata({
+      // Express has already resolved `req.ip` through the `trust proxy`
+      // setting. A raw X-Forwarded-For value must not override it.
+      ip: "203.0.113.7",
       headers: {
-        "x-forwarded-for": "203.0.113.7, 10.0.0.1",
+        "x-forwarded-for": "198.51.100.9, 10.0.0.1",
         "user-agent": "vitest",
       },
       method: "PATCH",
@@ -479,6 +482,17 @@ describe("audit trail", () => {
       method: "PATCH",
       path: "/api/v1/settings?scope=all",
     });
+  });
+
+  it("falls back to the socket address when req.ip is unavailable", () => {
+    const meta = requestMetadata({
+      headers: { "user-agent": "vitest" },
+      socket: { remoteAddress: "127.0.0.1" },
+      method: "GET",
+      path: "/api/v1/health",
+    });
+
+    expect(meta.ipAddress).toBe("127.0.0.1");
   });
 
   it("does not throw when no database connection is open", async () => {

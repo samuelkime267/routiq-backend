@@ -5,3 +5,4 @@ export * from "./isValidRefreshToken.middleware";
 export * from "./authorizeRoles.middleware";
 export * from "./admin.middleware";
 export * from "./upload.middleware";
+export * from "./rateLimit.middleware";

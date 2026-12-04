@@ -45,6 +45,8 @@ export const updateUserStatus = async (
     }
 
     user.updatedAt = new Date();
+    // Suspension and reactivation both end existing sessions.
+    user.tokenVersion = (Number(user.tokenVersion) || 0) + 1;
     await user.save();
 
     await recordActivity({

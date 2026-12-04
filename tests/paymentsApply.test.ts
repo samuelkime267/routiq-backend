@@ -249,6 +249,27 @@ describe("applyPaymentSuccess", () => {
     expect(Payment.find).not.toHaveBeenCalled();
   });
 
+  it("does not mark a checkout paid when no local payment matches", async () => {
+    const intent = intentDoc();
+
+    vi.mocked(CheckoutIntent.findOne).mockResolvedValue(intent);
+    vi.mocked(Payment.find).mockResolvedValue([] as never);
+
+    const result = await applyPaymentSuccess({
+      masterOrderNumber: "RQ-M-1",
+      providerReference: "UNKNOWN-REFERENCE",
+    });
+
+    expect(result).toMatchObject({
+      applied: false,
+      alreadyPaid: false,
+      paymentStatus: "pending",
+      orderNumbers: [],
+    });
+    expect(intent.status).toBe("initialized");
+    expect(intent.save).not.toHaveBeenCalled();
+  });
+
   it("maps provider channels to the stored enum", () => {
     expect(mapPaymentChannel("bank")).toBe("bank_transfer");
     expect(mapPaymentChannel("bank_transfer")).toBe("bank_transfer");

@@ -42,7 +42,13 @@ export const adminResetPassword = async (
     user.passwordResetToken = undefined;
     user.passwordResetTokenExpiryDate = undefined;
     user.otpAttempts = 0;
+    user.otpFailedAttempts = 0;
+    user.otpLockedUntil = null;
+    user.failedLoginAttempts = 0;
+    user.loginLockedUntil = null;
     user.isEmailVerified = true;
+    // Revoke every refresh token issued before the password changed.
+    user.tokenVersion = (Number(user.tokenVersion) || 0) + 1;
 
     const previousStatus = user.adminStatus;
     const acceptedInvitation = user.adminStatus === "INVITED";

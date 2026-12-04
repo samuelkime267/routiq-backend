@@ -3,6 +3,7 @@ import Store, { STORE_STATUSES } from "@/models/store.model";
 import { publicStoreQuerySchema } from "@/schemas/marketplace";
 import { listStoresQuerySchema } from "@/schemas/store";
 import { queryPublicStores } from "@/services/marketplace/stores";
+import { canRevealStorePii, maskStorePii } from "@/services/store/pii";
 import { assertPermission, isActiveAdmin } from "@/utils";
 
 const escapeRegExp = (value: string) =>
@@ -75,11 +76,16 @@ export const listStores = async (
       if (row._id in summary) summary[row._id] = row.count;
     }
 
+    // The moderation list must not leak raw NIN/BVN/bank data to an
+    // administrator who can view stores but not manage their KYB details.
+    const reveal = canRevealStorePii(req.user);
+    const visibleStores = reveal ? stores : stores.map(maskStorePii);
+
     res.status(200).json({
       message: "Stores retrieved successfully",
       success: true,
       data: {
-        stores,
+        stores: visibleStores,
         summary,
         pagination: {
           page,

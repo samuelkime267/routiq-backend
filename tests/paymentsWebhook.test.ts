@@ -164,6 +164,24 @@ describe("Paystack webhook", () => {
     expect(ledger.error).toContain("Amount mismatch");
   });
 
+  it("ignores a successful charge in the wrong currency", async () => {
+    const payload = successPayload({ currency: "USD" });
+
+    const result = await processPaystackWebhook({
+      rawBody: rawBody(payload),
+      signature: "signature",
+      payload,
+    });
+
+    expect(result).toMatchObject({
+      status: "ignored",
+      processed: false,
+      message: "Payment currency did not match the checkout.",
+    });
+    expect(applyPaymentSuccess).not.toHaveBeenCalled();
+    expect(ledger.error).toContain("Currency mismatch");
+  });
+
   it("records charge.failed without marking the order paid", async () => {
     const payload = {
       event: "charge.failed",

@@ -33,8 +33,20 @@ function toDefinition(document: {
 }
 
 /**
+ * Permissions added to a built-in role after it was first seeded. `$setOnInsert`
+ * never touches existing documents, so a new capability would otherwise reach
+ * fresh installs only. These are backfilled with `$addToSet` on every startup.
+ */
+const REQUIRED_BUILT_IN_PERMISSIONS: Partial<
+  Record<(typeof ADMIN_ROLES)[number], readonly Permission[]>
+> = {
+  OPERATIONS_ADMIN: ["stores.manage"],
+};
+
+/**
  * Seeds the five built-in roles on first run. `$setOnInsert` keeps later edits
- * made through the role-management API intact.
+ * made through the role-management API intact; only the explicitly backfilled
+ * permissions below are added to existing role documents.
  */
 export async function seedBuiltInAdminRoles(): Promise<void> {
   if (mongoose.connection.readyState !== 1) return;
@@ -53,6 +65,15 @@ export async function seedBuiltInAdminRoles(): Promise<void> {
           },
         },
         { upsert: true },
+      ),
+    ),
+  );
+
+  await Promise.all(
+    Object.entries(REQUIRED_BUILT_IN_PERMISSIONS).map(([key, permissions = []]) =>
+      AdminRoleDefinitionModel.updateOne(
+        { key },
+        { $addToSet: { permissions: { $each: [...permissions] } } },
       ),
     ),
   );

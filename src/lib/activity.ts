@@ -4,8 +4,8 @@ import ActivityEvent, {
   type ActivitySubjectType,
   type ActivityType,
 } from "@/models/activityEvent.model";
+import { asObjectId } from "@/utils/mongoId";
 import { createLogger } from "@/lib/logger";
-
 const log = createLogger("activity");
 
 export interface ActivityActor {
@@ -49,11 +49,11 @@ export async function recordActivity(input: ActivityInput): Promise<void> {
       channel: input.channel ?? "marketplace",
       title: input.title,
       description: input.description ?? null,
-      actorId: input.actor?.id ?? null,
+      actorId: asObjectId(input.actor?.id),
       actorName: input.actor?.name ?? "System",
       actorRole: input.actor?.role ?? "system",
       subjectType: input.subject?.type ?? "platform",
-      subjectId: input.subject?.id ?? null,
+      subjectId: asObjectId(input.subject?.id),
       subjectLabel: input.subject?.label ?? null,
       href: input.href ?? null,
       metadata: input.metadata ?? {},
